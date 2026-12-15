@@ -1,0 +1,21 @@
+services:
+  ollama:                 # container chạy model
+    image: ollama/ollama:latest
+    volumes:
+      - ollama_models:/root/.ollama   # giữ model giữa các lần khởi động
+
+  app:                    # container chạy web
+    build: .
+    ports:
+      - "127.0.0.1:7860:7860"
+    environment:
+      OLLAMA_URL: http://ollama:11434   # gọi container kia bằng tên service
+    volumes:
+      - ./prompt.txt:/app/prompt.txt:ro
+      - ./tests:/app/tests
+      - ./results:/app/results
+    depends_on:
+      - ollama
+
+volumes:
+  ollama_models:

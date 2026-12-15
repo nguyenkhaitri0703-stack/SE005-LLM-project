@@ -1,0 +1,7 @@
+Classify the material of the single waste item in the photo.
+Choose exactly one label: PAPER, PLASTIC, METAL, or UNKNOWN.
+PAPER means paper or cardboard, such as a newspaper, a notebook page or a carton box.
+PLASTIC means plastic, such as a drink bottle, a food container or a plastic bag.
+METAL means metal, such as an aluminium drink can or a tin can.
+UNKNOWN means another material, such as glass or food, or you cannot tell.
+Return only the label.
