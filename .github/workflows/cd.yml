@@ -1,0 +1,25 @@
+name: CD
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    steps:
+      - name: Trigger Render deploy
+        env:
+          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: curl --fail --silent --show-error -X POST "$HOOK"
+
+      - name: Check app is healthy
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+        run: |
+          sleep 30
+          curl --fail --silent --show-error --retry 20 --retry-delay 15 --retry-all-errors "$APP_URL/health"
