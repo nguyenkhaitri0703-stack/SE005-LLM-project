@@ -1,0 +1,7 @@
+image,expected,actual,match,seconds,raw_output,model
+metal_waste.jpg,METAL,METAL,yes,3.1,METAL,qwen3-vl:2b-instruct
+plastic_waste.jpg,PLASTIC,PLASTIC,yes,2.3,PLASTIC,qwen3-vl:2b-instruct
+paper_waste.jpg,PAPER,PAPER,yes,1.7,PAPER,qwen3-vl:2b-instruct
+organic_waste.jpg,ORGANIC,ORGANIC,yes,1.3,ORGANIC,qwen3-vl:2b-instruct
+not_waste.jpg,NOT_WASTE,NOT_WASTE,yes,2.0,NOT_WASTE,qwen3-vl:2b-instruct
+unknown.jpg,UNKNOWN,UNKNOWN,yes,1.2,UNKNOWN,qwen3-vl:2b-instruct

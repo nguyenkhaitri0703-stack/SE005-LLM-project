@@ -15,11 +15,15 @@ def on_click(image_path):
 
 
 with gr.Blocks(title="Waste Classifier", analytics_enabled=False) as demo:
-    gr.Markdown("# Waste Classifier\nUpload a photo of **one** waste item: paper, plastic or metal.")
+    gr.Markdown(
+        "# Waste Classifier\n"
+        "Upload a photo of **one** item. The app labels it as paper, plastic, metal, "
+        "organic waste, not waste, or unknown."
+    )
     with gr.Row():
         image = gr.Image(type="filepath", label="Photo", sources=["upload", "webcam"])
         with gr.Column():
-            label = gr.Textbox(label="Material", interactive=False)
+            label = gr.Textbox(label="Category", interactive=False)
             button = gr.Button("Classify", variant="primary")
     with gr.Accordion("What did the app send to the model?", open=False):
         details = gr.JSON()

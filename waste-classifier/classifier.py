@@ -12,7 +12,7 @@ from PIL import Image, ImageOps
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434")
 MODEL = os.getenv("MODEL", "qwen3-vl:2b-instruct")
 PROMPT_FILE = Path(__file__).parent / "prompt.txt"
-LABELS = ("PAPER", "PLASTIC", "METAL", "UNKNOWN")
+LABELS = ("PAPER", "PLASTIC", "METAL", "ORGANIC", "NOT_WASTE", "UNKNOWN")
 
 
 def encode_image(path, max_size=1024):
@@ -31,10 +31,8 @@ def encode_image(path, max_size=1024):
 def normalize_label(raw):
     """Đổi câu trả lời thô thành một nhãn. Không rõ đúng một nhãn thì là INVALID."""
     text = re.sub(r"<think>.*?</think>", " ", raw, flags=re.DOTALL)
-    words = re.findall(r"[A-Z]+", text.upper())
-    if len(words) == 1 and words[0] in LABELS:
-        return words[0]
-    return "INVALID"
+    cleaned = re.sub(r"[^A-Z]+", "_", text.upper()).strip("_")
+    return cleaned if cleaned in LABELS else "INVALID"
 
 
 def build_request(image_base64):
@@ -43,10 +41,10 @@ def build_request(image_base64):
         "model": MODEL,
         "messages": [
             {"role": "system", "content": PROMPT_FILE.read_text(encoding="utf-8").strip()},
-            {"role": "user", "content": "What is this item made of?", "images": [image_base64]},
+            {"role": "user", "content": "Classify the item in this photo.", "images": [image_base64]},
         ],
         "stream": False,
-        "options": {"temperature": 0, "num_predict": 8},
+        "options": {"temperature": 0, "num_predict": 10},
     }
 
 

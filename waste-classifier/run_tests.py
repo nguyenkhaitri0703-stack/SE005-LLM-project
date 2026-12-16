@@ -32,7 +32,7 @@ def main():
             "raw_output": raw,
             "model": MODEL,
         })
-        print(f"{case['image']:20} expected={case['expected']:8} actual={actual:12} {rows[-1]['seconds']}s")
+        print(f"{case['image']:20} expected={case['expected']:10} actual={actual:12} {rows[-1]['seconds']}s")
 
     if not rows:
         print("tests/cases.csv has no cases.")
