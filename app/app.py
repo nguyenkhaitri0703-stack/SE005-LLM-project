@@ -1,7 +1,7 @@
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
-from model import classify_waste
+from app.model import classify_waste
 
 app = FastAPI(title="Waste Classification")
 
@@ -30,7 +30,7 @@ async def predict(file: UploadFile = File(...)):
         raise HTTPException(status_code=400, detail="image must not be empty")
     try:
         label = classify_waste(image_bytes)
-    except Exception:
-        raise HTTPException(status_code=500, detail="model error")
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=500, detail="model error") from exc
     return {"label": label}
 
