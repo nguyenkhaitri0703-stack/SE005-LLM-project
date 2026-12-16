@@ -33,3 +33,4 @@ async def predict(file: UploadFile = File(...)):
     except Exception:
         raise HTTPException(status_code=500, detail="model error")
     return {"label": label}
+
