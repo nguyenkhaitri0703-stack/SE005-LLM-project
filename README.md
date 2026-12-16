@@ -21,3 +21,5 @@ Yêu cầu phi chức năng: giao diện đơn giản, dễ dùng; chạy cục 
 Input: một ảnh (jpg, png hoặc webp) chứa một món đồ.
 Output: một nhãn duy nhất, là paper, plastic hoặc metal.
 Phạm vi: hệ thống chỉ phân biệt 3 nhóm trên. Ảnh có nhiều món đồ, hoặc rác thuộc nhóm khác (thủy tinh, rác hữu cơ), nằm ngoài phạm vi.
+
+![CI](https://github.com/nguyenkhaitri0703-stack/SE005-LLM-project/actions/workflows/ci.yml/badge.svg)
