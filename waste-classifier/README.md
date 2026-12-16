@@ -1,7 +1,8 @@
 # Waste Classifier (SE005 Final Project)
 
-Upload a photo of one waste item and the app answers `PAPER`, `PLASTIC` or `METAL`
-(`UNKNOWN` for anything else, `INVALID` if the model does not return a single label).
+Upload a photo and the app answers with one of six labels: `PAPER`, `PLASTIC`, `METAL`,
+`ORGANIC`, `NOT_WASTE` (the photo shows no waste item) or `UNKNOWN` (waste of another
+material, such as glass). `INVALID` means the model did not return a single label.
 
 Flow: browser -> Gradio app (Python) -> Ollama (`qwen3-vl:2b-instruct`) -> normalized label.
 
