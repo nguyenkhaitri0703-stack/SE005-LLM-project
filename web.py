@@ -8,7 +8,7 @@ from pathlib import Path
 
 from fastapi.staticfiles import StaticFiles
 
-from app import app
+from app.app import app
 
 app.mount(
     "/",
