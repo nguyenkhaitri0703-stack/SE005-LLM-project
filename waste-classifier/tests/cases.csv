@@ -1,0 +1,7 @@
+image,expected
+metal_waste.jpg,METAL
+plastic_waste.jpg,PLASTIC
+paper_waste.jpg,PAPER
+organic_waste.jpg,ORGANIC
+not_waste.jpg,NOT_WASTE
+unknown.jpg,UNKNOWN
