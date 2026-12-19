@@ -1,4 +1,5 @@
 from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.model import classify_waste
@@ -29,7 +30,10 @@ async def predict(file: UploadFile = File(...)):
     if not image_bytes:
         raise HTTPException(status_code=400, detail="image must not be empty")
     try:
-        label = classify_waste(image_bytes)
+        # chạy ở luồng riêng: model mất vài giây, không được làm treo cả server
+        label = await run_in_threadpool(classify_waste, image_bytes)
+    except RuntimeError as exc:  # Ollama tắt, thiếu model, quá giờ: câu thông báo đã dễ hiểu
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=500, detail="model error") from exc
     return {"label": label}

@@ -6,6 +6,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app ./app
+COPY ai-model/ai-model/classifier.py ai-model/ai-model/prompt.txt ./ai-model/ai-model/
 COPY web.py .
 COPY static ./static
 

@@ -1,0 +1,7 @@
+image,expected,predicted,seconds,status
+metal_waste.jpg,METAL,METAL,65.0,OK
+plastic_waste.jpg,PLASTIC,PLASTIC,28.8,OK
+paper_waste.jpg,PAPER,PAPER,30.3,OK
+organic_waste.jpg,ORGANIC,ORGANIC,29.8,OK
+not_waste.jpg,NOT_WASTE,NOT_WASTE,30.5,OK
+unknown.jpg,UNKNOWN,UNKNOWN,30.1,OK
