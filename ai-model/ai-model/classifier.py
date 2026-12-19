@@ -3,8 +3,12 @@
 Chỗ khác (backend, giao diện Gradio...) chỉ cần: from classifier import classify
     label, raw, request = classify("duong/dan/anh.jpg")
 """
-import base64, io, os, re
+import base64
+import io
+import os
+import re
 from pathlib import Path
+
 import requests
 from PIL import Image, ImageOps
 
@@ -49,15 +53,15 @@ def classify(path):
     """
     try:
         image = encode_image(path)
-    except OSError:  # file thiếu, hỏng, hoặc không phải ảnh (Pillow ném lỗi riêng, không phải RuntimeError)
-        raise RuntimeError("Cannot read this file as an image.")
+    except OSError as error:  # file thiếu, hỏng, hoặc không phải ảnh (Pillow ném lỗi riêng, không phải RuntimeError)
+        raise RuntimeError("Cannot read this file as an image.") from error
     request = build_request(image)
     try:
         response = requests.post(f"{OLLAMA_URL}/api/chat", json=request, timeout=300)
-    except requests.ConnectionError:
-        raise RuntimeError(f"Cannot reach Ollama at {OLLAMA_URL}. Is it running?")
-    except requests.Timeout:
-        raise RuntimeError("Ollama took too long to answer. Please try again.")
+    except requests.ConnectionError as error:
+        raise RuntimeError(f"Cannot reach Ollama at {OLLAMA_URL}. Is it running?") from error
+    except requests.Timeout as error:
+        raise RuntimeError("Ollama took too long to answer. Please try again.") from error
     if response.status_code == 404:
         raise RuntimeError(f"Model {MODEL} is not downloaded. Run: ollama pull {MODEL}")
     if not response.ok:

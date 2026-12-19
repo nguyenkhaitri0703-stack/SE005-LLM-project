@@ -2,8 +2,11 @@
     python smoke_test.py                 -> đọc tests/cases.csv (cột: image,expected; đường dẫn ảnh tính từ tests/)
     python smoke_test.py a.jpg b.png     -> chỉ in nhãn của các ảnh đó
 Kết quả ghi vào results/last_run.csv. Thoát mã 1 nếu có ảnh sai/thiếu."""
-import csv, sys, time
+import csv
+import sys
+import time
 from pathlib import Path
+
 from classifier import classify
 
 HERE = Path(__file__).resolve().parent  # chạy từ thư mục nào cũng tìm đúng tests/ và results/

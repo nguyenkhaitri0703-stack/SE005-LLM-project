@@ -53,10 +53,10 @@ def classify(path):
     request = build_request(encode_image(path))
     try:
         response = requests.post(f"{OLLAMA_URL}/api/chat", json=request, timeout=300)
-    except requests.ConnectionError:
-        raise RuntimeError(f"Cannot reach Ollama at {OLLAMA_URL}. Is it running?")
-    except requests.Timeout:
-        raise RuntimeError("Ollama took too long to answer. Please try again.")
+    except requests.ConnectionError as error:
+        raise RuntimeError(f"Cannot reach Ollama at {OLLAMA_URL}. Is it running?") from error
+    except requests.Timeout as error:
+        raise RuntimeError("Ollama took too long to answer. Please try again.") from error
     if response.status_code == 404:
         raise RuntimeError(f"Model {MODEL} is not downloaded. Run: ollama pull {MODEL}")
     if not response.ok:

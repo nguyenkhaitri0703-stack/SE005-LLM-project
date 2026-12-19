@@ -1,6 +1,5 @@
 """Giao diện web một màn hình: tải ảnh, bấm nút, xem nhãn."""
 import gradio as gr
-
 from classifier import classify
 
 
@@ -10,7 +9,7 @@ def on_click(image_path):
     try:
         label, raw, request = classify(image_path)
     except (RuntimeError, OSError) as error:
-        raise gr.Error(str(error))
+        raise gr.Error(str(error)) from error
     return label, {"request": request, "raw_output": raw}
 
 

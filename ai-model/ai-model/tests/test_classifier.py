@@ -1,7 +1,11 @@
 """Test offline, không cần Ollama:  python tests/test_classifier.py"""
-import base64, io, sys, tempfile
+import base64
+import io
+import sys
+import tempfile
 from pathlib import Path
 from unittest import mock
+
 import requests
 from PIL import Image
 
