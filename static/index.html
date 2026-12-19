@@ -71,7 +71,7 @@
 <body>
 <main>
   <h1>Phân loại rác bằng AI</h1>
-  <p class="sub">Chọn một ảnh rác, AI sẽ cho biết đó là giấy, nhựa hay kim loại.</p>
+  <p class="sub">Chọn một ảnh rác, AI sẽ cho biết đó là giấy, nhựa, kim loại hay loại khác.</p>
 
   <label class="drop" id="drop">
     <input type="file" id="file" accept="image/jpeg,image/png,image/webp" aria-label="Chọn ảnh rác">
@@ -96,7 +96,8 @@
   const API_BASE = location.protocol === "file:" ? "http://localhost:8000" : "";
   const ALLOWED = ["image/jpeg", "image/png", "image/webp"];
   const MAX_MB = 5;
-  const LABELS = { paper: "Giấy", plastic: "Nhựa", metal: "Kim loại" };
+  const LABELS = { paper: "Giấy", plastic: "Nhựa", metal: "Kim loại",
+                   organic: "Rác hữu cơ", not_waste: "Không phải rác", unknown: "Chất liệu khác / không rõ" };
 
   const drop = document.getElementById("drop");
   const input = document.getElementById("file");

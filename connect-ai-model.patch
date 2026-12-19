@@ -1,0 +1,223 @@
+From 003b3e89c4b87b16796544342df6fed79b7a1f78 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 19 Dec 2026 18:03:11 +0700
+Subject: [PATCH] =?UTF-8?q?N=E1=BB=91i=20model=20AI=20th=E1=BA=ADt=20(qwen?=
+ =?UTF-8?q?3-vl=20qua=20Ollama)=20v=C3=A0o=20backend?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- app/model.py gọi ai-model/ai-model/classifier.py, trả nhãn chữ thường
+- app.py: chạy model ở luồng riêng, lỗi Ollama -> 503 kèm thông báo
+- static/index.html: thêm nhãn organic, not_waste, unknown
+- Dockerfile + requirements.txt: thêm classifier, prompt, requests
+- compose.yaml: chạy web + Ollama cùng nhau
+- test/test_predict.py: test mapping nhãn và lỗi
+---
+ Dockerfile           |  1 +
+ app/app.py           |  6 +++++-
+ app/model.py         | 28 ++++++++++++++++++++--------
+ compose.yaml         | 36 ++++++++++++++++++++++++++++++++++++
+ requirements.txt     |  1 +
+ static/index.html    |  5 +++--
+ test/test_predict.py | 43 +++++++++++++++++++++++++++++++++++++++++++
+ 7 files changed, 109 insertions(+), 11 deletions(-)
+ create mode 100644 compose.yaml
+ create mode 100644 test/test_predict.py
+
+diff --git a/Dockerfile b/Dockerfile
+index 12a6be2..425022f 100644
+--- a/Dockerfile
++++ b/Dockerfile
+@@ -6,6 +6,7 @@ COPY requirements.txt .
+ RUN pip install --no-cache-dir -r requirements.txt
+ 
+ COPY app ./app
++COPY ai-model/ai-model/classifier.py ai-model/ai-model/prompt.txt ./ai-model/ai-model/
+ COPY web.py .
+ COPY static ./static
+ 
+diff --git a/app/app.py b/app/app.py
+index 039f7a7..b7610b4 100644
+--- a/app/app.py
++++ b/app/app.py
+@@ -1,4 +1,5 @@
+ from fastapi import FastAPI, File, HTTPException, UploadFile
++from fastapi.concurrency import run_in_threadpool
+ from fastapi.middleware.cors import CORSMiddleware
+ 
+ from app.model import classify_waste
+@@ -29,7 +30,10 @@ async def predict(file: UploadFile = File(...)):
+     if not image_bytes:
+         raise HTTPException(status_code=400, detail="image must not be empty")
+     try:
+-        label = classify_waste(image_bytes)
++        # chạy ở luồng riêng: model mất vài giây, không được làm treo cả server
++        label = await run_in_threadpool(classify_waste, image_bytes)
++    except RuntimeError as exc:  # Ollama tắt, thiếu model, quá giờ: câu thông báo đã dễ hiểu
++        raise HTTPException(status_code=503, detail=str(exc)) from exc
+     except Exception as exc:  # noqa: BLE001
+         raise HTTPException(status_code=500, detail="model error") from exc
+     return {"label": label}
+diff --git a/app/model.py b/app/model.py
+index 009fe65..165c71c 100644
+--- a/app/model.py
++++ b/app/model.py
+@@ -1,11 +1,23 @@
+-def classify_waste(image_bytes: bytes) -> str:
+-    """Phân loại rác từ một tấm ảnh.
++import sys
++import tempfile
++from pathlib import Path
++
++# classifier.py của phần AI nằm ở ai-model/ai-model/ (tên thư mục có dấu "-" nên không import thẳng được)
++sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "ai-model" / "ai-model"))
++import classifier  # noqa: E402
+ 
+-    Nhận nội dung ảnh (bytes), trả về đúng 1 trong 3 chuỗi:
+-    "paper", "plastic", "metal".
+ 
+-    TODO (Người 2): thay phần dưới bằng code gọi model nhìn ảnh thật
+-    (VLM + prompt). Giữ nguyên tên hàm, tham số và kiểu trả về
+-    để backend (app.py) không phải sửa.
++def classify_waste(image_bytes: bytes) -> str:
++    """Phân loại rác từ một tấm ảnh bằng model qwen3-vl qua Ollama.
++
++    Trả về một trong: "paper", "plastic", "metal", "organic", "not_waste", "unknown".
++    Lỗi Ollama (tắt, chưa có model, quá giờ) hoặc model trả linh tinh -> RuntimeError.
+     """
+-    return "plastic"  # kết quả giả để cả nhóm test trước
++    # classifier.classify nhận đường dẫn file, nên ghi ảnh ra file tạm
++    with tempfile.TemporaryDirectory() as folder:
++        path = Path(folder) / "upload"
++        path.write_bytes(image_bytes)
++        label = classifier.classify(path)[0]
++    if label == "INVALID":
++        raise RuntimeError("Model returned an unrecognised answer. Please try again.")
++    return label.lower()
+diff --git a/compose.yaml b/compose.yaml
+new file mode 100644
+index 0000000..19db1f7
+--- /dev/null
++++ b/compose.yaml
+@@ -0,0 +1,36 @@
++# Chạy cả web + model: docker compose up --build   (mở http://localhost:8000)
++# Lần đầu tải model vài GB. Có GPU NVIDIA: thêm  -f ai-model/ai-model/compose.gpu.yaml  vào lệnh.
++services:
++  ollama:
++    image: ollama/ollama
++    volumes:
++      - ollama:/root/.ollama            # model tải 1 lần, lần sau không tải lại
++    healthcheck:
++      test: ["CMD", "ollama", "list"]
++      interval: 5s
++      retries: 20
++
++  pull:
++    image: ollama/ollama
++    entrypoint: ["ollama"]
++    command: ["pull", "${MODEL:-qwen3-vl:2b-instruct}"]
++    environment:
++      OLLAMA_HOST: http://ollama:11434
++    depends_on:
++      ollama:
++        condition: service_healthy
++    restart: "no"
++
++  app:
++    build: .
++    ports:
++      - "8000:8000"
++    environment:
++      OLLAMA_URL: http://ollama:11434
++      MODEL: ${MODEL:-qwen3-vl:2b-instruct}
++    depends_on:
++      pull:
++        condition: service_completed_successfully
++
++volumes:
++  ollama:
+diff --git a/requirements.txt b/requirements.txt
+index 1373d18..0ab2dc6 100644
+--- a/requirements.txt
++++ b/requirements.txt
+@@ -2,3 +2,4 @@ fastapi
+ uvicorn
+ python-multipart
+ pillow
++requests
+diff --git a/static/index.html b/static/index.html
+index aa2474f..25f0987 100644
+--- a/static/index.html
++++ b/static/index.html
+@@ -71,7 +71,7 @@
+ <body>
+ <main>
+   <h1>Phân loại rác bằng AI</h1>
+-  <p class="sub">Chọn một ảnh rác, AI sẽ cho biết đó là giấy, nhựa hay kim loại.</p>
++  <p class="sub">Chọn một ảnh rác, AI sẽ cho biết đó là giấy, nhựa, kim loại hay loại khác.</p>
+ 
+   <label class="drop" id="drop">
+     <input type="file" id="file" accept="image/jpeg,image/png,image/webp" aria-label="Chọn ảnh rác">
+@@ -96,7 +96,8 @@
+   const API_BASE = location.protocol === "file:" ? "http://localhost:8000" : "";
+   const ALLOWED = ["image/jpeg", "image/png", "image/webp"];
+   const MAX_MB = 5;
+-  const LABELS = { paper: "Giấy", plastic: "Nhựa", metal: "Kim loại" };
++  const LABELS = { paper: "Giấy", plastic: "Nhựa", metal: "Kim loại",
++                   organic: "Rác hữu cơ", not_waste: "Không phải rác", unknown: "Chất liệu khác / không rõ" };
+ 
+   const drop = document.getElementById("drop");
+   const input = document.getElementById("file");
+diff --git a/test/test_predict.py b/test/test_predict.py
+new file mode 100644
+index 0000000..1351c51
+--- /dev/null
++++ b/test/test_predict.py
+@@ -0,0 +1,43 @@
++import io
++
++import pytest
++from fastapi.testclient import TestClient
++from PIL import Image
++
++from app import model
++from app.app import app
++
++client = TestClient(app)
++
++
++def png_bytes():
++    buffer = io.BytesIO()
++    Image.new("RGB", (8, 8), "white").save(buffer, format="PNG")
++    return buffer.getvalue()
++
++
++def post_image():
++    return client.post("/predict", files={"file": ("x.png", png_bytes(), "image/png")})
++
++
++@pytest.mark.parametrize("raw,expected", [("METAL", "metal"), ("NOT_WASTE", "not_waste")])
++def test_label_is_lowercase(monkeypatch, raw, expected):
++    monkeypatch.setattr(model.classifier, "classify", lambda path: (raw, raw, {}))
++    r = post_image()
++    assert r.status_code == 200
++    assert r.json() == {"label": expected}
++
++
++def test_ollama_down_gives_readable_503(monkeypatch):
++    def down(path):
++        raise RuntimeError("Cannot reach Ollama at http://127.0.0.1:11434. Is it running?")
++
++    monkeypatch.setattr(model.classifier, "classify", down)
++    r = post_image()
++    assert r.status_code == 503
++    assert "Ollama" in r.json()["detail"]
++
++
++def test_invalid_answer_gives_503(monkeypatch):
++    monkeypatch.setattr(model.classifier, "classify", lambda path: ("INVALID", "banana", {}))
++    assert post_image().status_code == 503
+-- 
+2.43.0
+
