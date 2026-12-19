@@ -5,10 +5,9 @@ NOT_WASTE means the photo does not show waste: people, animals, scenery, furnitu
 If it is waste, choose by material:
 PAPER means paper or cardboard waste, such as newspapers, boxes and paper cups.
 PLASTIC means plastic waste, such as soft drink bottles, bags, plastic wrap and food containers.
-METAL means metal waste, such as aluminium or steel cans, aluminium foil and trays, bottle caps, metal lids, nails and screws.
-METAL means metal waste, such as aluminium or steel cans, aluminium foil and trays, bottle caps, metal lids, nails and screws. Metal surfaces look shiny, silvery or metallic. If several items appear, choose the material that most of them are made of.
+METAL means metal waste, such as aluminium or steel cans, aluminium foil and trays, bottle caps, metal lids, nails and screws, nails and screws. Metal surfaces look shiny, silvery or metallic. If several items appear, choose the material that most of them are made of.
 ORGANIC means food scraps and plant waste, such as fruit peels, leftovers, bones and leaves.
 UNKNOWN means waste made of another material, such as glass bottles, jars, ceramic, fabric, rubber or wood scraps, or an item you cannot identify.
-If several items appear, label the largest one.
+If several items appear, label the largest one or the material that most of them are made of.
 Judge the material itself, not the brand, color or printed design. Colorful printing on a lid or can does not make it plastic.
 Answer with the label only, in one word, exactly as written above (for example NOT_WASTE with an underscore).

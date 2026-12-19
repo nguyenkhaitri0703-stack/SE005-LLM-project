@@ -1,0 +1,40 @@
+# Chạy: docker compose up --build --abort-on-container-exit
+# Thứ tự: ollama (server) -> pull (tải model, chỉ chạy 1 lần) -> ai-model (chạy thử trên tests/cases.csv)
+services:
+  ollama:
+    image: ollama/ollama
+    ports:
+      - "${OLLAMA_PORT:-11434}:11434"   # đổi OLLAMA_PORT nếu Ollama Desktop đang chiếm 11434
+    volumes:
+      - ollama:/root/.ollama            # model tải 1 lần, lần sau không tải lại
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      retries: 20
+
+  pull:
+    image: ollama/ollama
+    entrypoint: ["ollama"]
+    command: ["pull", "${MODEL:-qwen3-vl:2b-instruct}"]
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    depends_on:
+      ollama:
+        condition: service_healthy
+    restart: "no"
+
+  ai-model:
+    build: .
+    environment:
+      OLLAMA_URL: http://ollama:11434
+      MODEL: ${MODEL:-qwen3-vl:2b-instruct}
+    volumes:
+      - ./prompt.txt:/app/prompt.txt    # sửa prompt không cần build lại
+      - ./tests:/app/tests
+      - ./results:/app/results
+    depends_on:
+      pull:
+        condition: service_completed_successfully
+
+volumes:
+  ollama:

@@ -1,0 +1,5 @@
+# Mỗi dòng: tên ảnh (để trong thư mục tests/) và nhãn đúng. Nhãn: PAPER PLASTIC METAL ORGANIC NOT_WASTE UNKNOWN
+# Ví dụ (bỏ dấu # để dùng):
+# chai_nhua.jpg,PLASTIC
+# lon_nhom.jpg,METAL
+image,expected
