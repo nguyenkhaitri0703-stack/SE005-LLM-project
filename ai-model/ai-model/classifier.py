@@ -47,7 +47,11 @@ def classify(path):
 
     Lỗi (Ollama tắt, chưa có model, quá lâu...) -> RuntimeError với thông báo dễ hiểu.
     """
-    request = build_request(encode_image(path))
+    try:
+        image = encode_image(path)
+    except OSError:  # file thiếu, hỏng, hoặc không phải ảnh (Pillow ném lỗi riêng, không phải RuntimeError)
+        raise RuntimeError("Cannot read this file as an image.")
+    request = build_request(image)
     try:
         response = requests.post(f"{OLLAMA_URL}/api/chat", json=request, timeout=300)
     except requests.ConnectionError:

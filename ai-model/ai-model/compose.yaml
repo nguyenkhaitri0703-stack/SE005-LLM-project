@@ -1,5 +1,6 @@
-# Chạy: docker compose up --build --abort-on-container-exit
-# Thứ tự: ollama (server) -> pull (tải model, chỉ chạy 1 lần) -> ai-model (chạy thử trên tests/cases.csv)
+# Chạy: docker compose run --build --rm ai-model     (xong thì: docker compose down)
+# Thứ tự tự động: ollama (server) -> pull (tải model, chỉ chạy 1 lần) -> ai-model (chạy thử trên tests/cases.csv)
+# Không dùng `up --abort-on-container-exit`: container pull tắt sau khi tải xong sẽ kéo sập cả hệ thống.
 services:
   ollama:
     image: ollama/ollama

@@ -1,12 +1,13 @@
 """Chạy thử model.
-    python smoke_test.py                 -> đọc tests/cases.csv (cột: image,expected; ảnh nằm trong tests/)
+    python smoke_test.py                 -> đọc tests/cases.csv (cột: image,expected; đường dẫn ảnh tính từ tests/)
     python smoke_test.py a.jpg b.png     -> chỉ in nhãn của các ảnh đó
 Kết quả ghi vào results/last_run.csv. Thoát mã 1 nếu có ảnh sai/thiếu."""
 import csv, sys, time
 from pathlib import Path
 from classifier import classify
 
-TESTS, RESULTS = Path("tests"), Path("results")
+HERE = Path(__file__).resolve().parent  # chạy từ thư mục nào cũng tìm đúng tests/ và results/
+TESTS, RESULTS = HERE / "tests", HERE / "results"
 
 
 def load_cases():
@@ -20,7 +21,8 @@ def load_cases():
 def main():
     cases = load_cases()
     if not cases:
-        sys.exit("Chưa có ảnh nào: thêm dòng 'ten_anh.jpg,PAPER' vào tests/cases.csv (ảnh để trong tests/).")
+        print("Chưa có ảnh nào: thêm dòng 'images/ten_anh.jpg,PAPER' vào tests/cases.csv (ảnh để trong tests/images/).")
+        return
     rows, bad = [], 0
     for path, expected in cases:
         if not path.exists():

@@ -60,4 +60,15 @@ raises("too long", side_effect=requests.Timeout)
 raises("ollama pull", return_value=fake(404))
 raises("Ollama error 500", return_value=fake(500))
 
+# file không phải ảnh / không tồn tại -> RuntimeError, không để lỗi của Pillow lọt ra ngoài
+txt = png.with_name("notes.txt")
+txt.write_text("hello")
+for bad in (txt, png.with_name("missing.png")):
+    try:
+        c.classify(bad)
+    except RuntimeError as e:
+        assert "as an image" in str(e), str(e)
+    else:
+        raise AssertionError("expected RuntimeError")
+
 print("OK: tất cả test offline đều qua")

@@ -1,5 +1,9 @@
-# Mỗi dòng: tên ảnh (để trong thư mục tests/) và nhãn đúng. Nhãn: PAPER PLASTIC METAL ORGANIC NOT_WASTE UNKNOWN
-# Ví dụ (bỏ dấu # để dùng):
-# chai_nhua.jpg,PLASTIC
-# lon_nhom.jpg,METAL
+# Mỗi dòng: đường dẫn ảnh (tính từ thư mục tests/) và nhãn đúng. Nhãn: PAPER PLASTIC METAL ORGANIC NOT_WASTE UNKNOWN
+# Thêm ảnh mới: bỏ vào tests/images/ rồi thêm 1 dòng, ví dụ: images/chai_nhua.jpg,PLASTIC
 image,expected
+images/metal_waste.jpg,METAL
+images/plastic_waste.jpg,PLASTIC
+images/paper_waste.jpg,PAPER
+images/organic_waste.jpg,ORGANIC
+images/not_waste.jpg,NOT_WASTE
+images/unknown.jpg,UNKNOWN

@@ -9,21 +9,25 @@ Gói này **độc lập**: không dính tới giao diện hay backend, nên gh�
 | `prompt.txt` | Prompt v5 (đã thử 6/6). Sửa prompt chỉ cần sửa file này |
 | `smoke_test.py` | Chạy thử model trên ảnh thật, in kết quả, ghi `results/last_run.csv` |
 | `tests/test_classifier.py` | Test offline (không cần Ollama, không cần ảnh) |
-| `tests/cases.csv` | Danh sách ảnh thử và nhãn đúng |
+| `tests/cases.csv`, `tests/images/` | 6 ảnh mẫu (metal, plastic, paper, organic, not_waste, unknown) và nhãn đúng |
 | `Dockerfile`, `compose.yaml`, `compose.gpu.yaml` | Chạy mọi thứ bằng Docker |
 
 ## 1. Chạy bằng Docker
 
 ```bash
-docker compose up --build --abort-on-container-exit
+docker compose run --build --rm ai-model
+docker compose down        # xong thì tắt Ollama
 # có GPU NVIDIA (RTX 4050...):
-docker compose -f compose.yaml -f compose.gpu.yaml up --build --abort-on-container-exit
+docker compose -f compose.yaml -f compose.gpu.yaml run --build --rm ai-model
+docker compose -f compose.yaml -f compose.gpu.yaml down
 ```
+
+(Không dùng `up --abort-on-container-exit`: container `pull` tắt sau khi tải xong model sẽ kéo sập cả hệ thống.)
 
 Compose chạy lần lượt: `ollama` (server) → `pull` (tải model, chỉ lần đầu, vài GB) → `ai-model` (chạy thử).
 
-- Muốn thử ảnh của bạn: bỏ ảnh vào `tests/`, ghi vào `tests/cases.csv` dạng `chai_nhua.jpg,PLASTIC`, chạy lại. Kết quả nằm ở `results/last_run.csv`.
-- **Nếu báo cổng 11434 đã bị dùng**: Ollama Desktop đang chạy trên Windows. Tắt nó, hoặc chạy `OLLAMA_PORT=11435 docker compose up ...` (PowerShell: `$env:OLLAMA_PORT=11435`).
+- Mặc định chạy 6 ảnh mẫu trong `tests/images/`. Muốn thêm ảnh: bỏ vào `tests/images/`, thêm 1 dòng vào `tests/cases.csv` dạng `images/chai_nhua.jpg,PLASTIC`, chạy lại. Kết quả nằm ở `results/last_run.csv`.
+- **Nếu báo cổng 11434 đã bị dùng**: Ollama Desktop đang chạy trên Windows. Tắt nó, hoặc chạy `OLLAMA_PORT=11435 docker compose run --build --rm ai-model` (PowerShell: `$env:OLLAMA_PORT=11435`).
 
 ## 2. Chạy không cần Docker
 
