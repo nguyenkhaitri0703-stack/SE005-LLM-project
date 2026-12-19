@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phân loại rác bằng AI</title>
+<style>
+  :root {
+    --bg: #f2f6f3;
+    --surface: #ffffff;
+    --ink: #14302b;
+    --muted: #5d716c;
+    --line: #cfdcd6;
+    --accent: #1f7a5a;
+    --accent-ink: #ffffff;
+    --error: #b3261e;
+    --paper: #2f6fb2;
+    --plastic: #d99a0b;
+    --metal: #5b6770;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; background: var(--bg); color: var(--ink);
+    font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+    line-height: 1.5; display: flex; justify-content: center; padding: 32px 16px;
+  }
+  main { width: 100%; max-width: 460px; }
+  h1 { font-size: 1.6rem; line-height: 1.2; margin: 0 0 6px; letter-spacing: -0.01em; }
+  .sub { margin: 0 0 24px; color: var(--muted); }
+
+  .drop {
+    display: block; position: relative; cursor: pointer; overflow: hidden;
+    border: 2px dashed var(--line); border-radius: 14px; background: var(--surface);
+    min-height: 240px; display: flex; align-items: center; justify-content: center;
+    text-align: center; padding: 16px; transition: border-color .15s, background .15s;
+  }
+  .drop:hover, .drop.over { border-color: var(--accent); background: #f7fbf9; }
+  .drop:focus-within { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .drop input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+  .drop strong { display: block; font-size: 1.05rem; }
+  .drop span { color: var(--muted); font-size: .9rem; }
+  .drop.has-image { border-style: solid; padding: 0; }
+  #preview { display: none; width: 100%; max-height: 360px; object-fit: contain; background: #e8efeb; }
+  .drop.has-image #preview { display: block; }
+  .drop.has-image .hint { display: none; }
+
+  .actions { display: flex; gap: 10px; margin-top: 14px; }
+  button {
+    font: inherit; font-weight: 600; border-radius: 10px; padding: 12px 18px; cursor: pointer;
+    border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+  }
+  button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  #run { flex: 1; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+
+  #result { margin-top: 20px; min-height: 1px; }
+  .card {
+    border-radius: 14px; background: var(--surface); padding: 16px 18px;
+    border: 1px solid var(--line); border-left: 10px solid var(--metal);
+  }
+  .card .k { margin: 0; color: var(--muted); font-size: .9rem; }
+  .card .v { margin: 2px 0 0; font-size: 1.9rem; font-weight: 700; }
+  .card.paper   { border-left-color: var(--paper); }
+  .card.plastic { border-left-color: var(--plastic); }
+  .card.metal   { border-left-color: var(--metal); }
+  .card.error   { border-left-color: var(--error); }
+  .card.error .v { color: var(--error); font-size: 1.05rem; font-weight: 600; }
+  .card.loading .v { font-size: 1.05rem; font-weight: 600; color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Phân loại rác bằng AI</h1>
+  <p class="sub">Chọn một ảnh rác, AI sẽ cho biết đó là giấy, nhựa hay kim loại.</p>
+
+  <label class="drop" id="drop">
+    <input type="file" id="file" accept="image/jpeg,image/png,image/webp" aria-label="Chọn ảnh rác">
+    <img id="preview" alt="Ảnh bạn đã chọn">
+    <div class="hint">
+      <strong>Bấm để chọn ảnh hoặc kéo thả vào đây</strong>
+      <span>JPG, PNG hoặc WebP, tối đa 5 MB</span>
+    </div>
+  </label>
+
+  <div class="actions">
+    <button id="run" type="button" disabled>Phân loại</button>
+    <button id="clear" type="button" disabled>Chọn ảnh khác</button>
+  </div>
+
+  <div id="result" aria-live="polite"></div>
+</main>
+
+<script>
+  // Khi mở bằng Docker, trang và API cùng địa chỉ nên để trống.
+  // Khi mở trực tiếp file index.html (để thử giao diện), gọi tới backend ở localhost:8000.
+  const API_BASE = location.protocol === "file:" ? "http://localhost:8000" : "";
+  const ALLOWED = ["image/jpeg", "image/png", "image/webp"];
+  const MAX_MB = 5;
+  const LABELS = { paper: "Giấy", plastic: "Nhựa", metal: "Kim loại" };
+
+  const drop = document.getElementById("drop");
+  const input = document.getElementById("file");
+  const preview = document.getElementById("preview");
+  const runBtn = document.getElementById("run");
+  const clearBtn = document.getElementById("clear");
+  const result = document.getElementById("result");
+  let current = null;
+
+  function show(kind, key, value) {
+    result.innerHTML = "";
+    if (!kind) return;
+    const card = document.createElement("div");
+    card.className = "card " + kind;
+    const k = document.createElement("p"); k.className = "k"; k.textContent = key;
+    const v = document.createElement("p"); v.className = "v"; v.textContent = value;
+    card.append(k, v);
+    result.append(card);
+  }
+
+  function setFile(file) {
+    show(null);
+    if (!file) return;
+    if (!ALLOWED.includes(file.type)) {
+      show("error", "Không dùng được ảnh này", "Hãy chọn ảnh JPG, PNG hoặc WebP.");
+      return;
+    }
+    if (file.size > MAX_MB * 1024 * 1024) {
+      show("error", "Không dùng được ảnh này", "Ảnh lớn hơn " + MAX_MB + " MB. Hãy chọn ảnh nhỏ hơn.");
+      return;
+    }
+    current = file;
+    if (preview.src) URL.revokeObjectURL(preview.src);
+    preview.src = URL.createObjectURL(file);
+    drop.classList.add("has-image");
+    runBtn.disabled = false;
+    clearBtn.disabled = false;
+  }
+
+  function reset() {
+    current = null;
+    input.value = "";
+    if (preview.src) URL.revokeObjectURL(preview.src);
+    preview.removeAttribute("src");
+    drop.classList.remove("has-image");
+    runBtn.disabled = true;
+    clearBtn.disabled = true;
+    show(null);
+  }
+
+  input.addEventListener("change", () => setFile(input.files[0]));
+  clearBtn.addEventListener("click", reset);
+
+  ["dragenter", "dragover"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
+  ["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); }));
+  drop.addEventListener("drop", e => setFile(e.dataTransfer.files[0]));
+
+  runBtn.addEventListener("click", async () => {
+    if (!current) return;
+    runBtn.disabled = true; clearBtn.disabled = true;
+    show("loading", "Đang xử lý", "Đang phân loại…");
+    try {
+      const form = new FormData();
+      form.append("file", current);              // tên field "file" khớp với backend
+      const res = await fetch(API_BASE + "/predict", { method: "POST", body: form });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        // FastAPI trả lỗi dạng {"detail": "..."}
+        const msg = typeof data.detail === "string" ? data.detail : "Mã lỗi " + res.status;
+        show("error", "Không phân loại được", msg);
+        return;
+      }
+      const label = data.label;
+      show(LABELS[label] ? label : "", "Kết quả", LABELS[label] || String(label));
+    } catch (err) {
+      show("error", "Không kết nối được máy chủ", "Kiểm tra backend đã chạy chưa (docker ps) rồi thử lại.");
+    } finally {
+      runBtn.disabled = false; clearBtn.disabled = false;
+    }
+  });
+</script>
+</body>
+</html>
