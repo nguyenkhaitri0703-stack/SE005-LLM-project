@@ -14,7 +14,6 @@
     --accent: #1f7a5a;
     --accent-ink: #ffffff;
     --error: #b3261e;
-    --paper: #2f6fb2;
     --neutral: #5b6770;
   }
   * { box-sizing: border-box; }
@@ -62,7 +61,6 @@
   .card .d { margin: 4px 0 0; color: var(--muted); }
   .card.recyclable { border-left-color: var(--accent); }
   .card.recyclable .v { color: var(--accent); }
-  .card.paper { border-left-color: var(--paper); }
   .card.error { border-left-color: var(--error); }
   .card.error .v { color: var(--error); font-size: 1.05rem; font-weight: 600; }
   .card.loading .v { font-size: 1.05rem; font-weight: 600; color: var(--muted); }
@@ -70,8 +68,8 @@
 </head>
 <body>
 <main>
-  <h1>Phân loại rác bằng AI</h1>
-  <p class="sub">Chọn một ảnh rác, AI sẽ cho biết đó là giấy, nhựa hay kim loại.</p>
+  <h1>AI Waste Classifier</h1>
+  <p class="sub">Choose a photo of waste and the AI will tell you whether it can be recycled.</p>
 
   <label class="drop" id="drop">
     <input type="file" id="file" accept="image/jpeg,image/png,image/webp" aria-label="Choose a waste image">
@@ -96,7 +94,11 @@
   const API_BASE = location.protocol === "file:" ? "http://localhost:8000" : "";
   const ALLOWED = ["image/jpeg", "image/png", "image/webp"];
   const MAX_MB = 5;
-  const LABELS = { paper: "Giấy", plastic: "Nhựa", metal: "Kim loại" };
+
+  // These three labels mean "recyclable waste".
+  const RECYCLABLE = { paper: "Paper", plastic: "Plastic", metal: "Metal" };
+  // Every other label is shown as it is.
+  const OTHER = { organic: "Organic waste", not_waste: "Not waste", unknown: "Other material / unclear" };
 
   const drop = document.getElementById("drop");
   const input = document.getElementById("file");
@@ -182,7 +184,13 @@
         show("", "Result", String(label));
       }
     } catch (err) {
-      show("error", "Could not reach the server", "Check that the backend is running (docker ps), then try again.");
+      console.error(err);
+      const network = err instanceof TypeError && /fetch|network/i.test(err.message);
+      if (network) {
+        show("error", "Could not reach the server", "Check that the backend is running (docker ps), then try again.");
+      } else {
+        show("error", "Something went wrong in the page", String(err.message));
+      }
     } finally {
       runBtn.disabled = false; clearBtn.disabled = false;
     }
