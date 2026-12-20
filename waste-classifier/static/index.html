@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="vi">
+<html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Phân loại rác bằng AI</title>
+<title>AI Waste Classifier</title>
 <style>
   :root {
     --bg: #f2f6f3;
@@ -15,8 +15,7 @@
     --accent-ink: #ffffff;
     --error: #b3261e;
     --paper: #2f6fb2;
-    --plastic: #d99a0b;
-    --metal: #5b6770;
+    --neutral: #5b6770;
   }
   * { box-sizing: border-box; }
   body {
@@ -29,7 +28,7 @@
   .sub { margin: 0 0 24px; color: var(--muted); }
 
   .drop {
-    display: block; position: relative; cursor: pointer; overflow: hidden;
+    position: relative; cursor: pointer; overflow: hidden;
     border: 2px dashed var(--line); border-radius: 14px; background: var(--surface);
     min-height: 240px; display: flex; align-items: center; justify-content: center;
     text-align: center; padding: 16px; transition: border-color .15s, background .15s;
@@ -56,47 +55,52 @@
   #result { margin-top: 20px; min-height: 1px; }
   .card {
     border-radius: 14px; background: var(--surface); padding: 16px 18px;
-    border: 1px solid var(--line); border-left: 10px solid var(--metal);
+    border: 1px solid var(--line); border-left: 10px solid var(--neutral);
   }
   .card .k { margin: 0; color: var(--muted); font-size: .9rem; }
   .card .v { margin: 2px 0 0; font-size: 1.9rem; font-weight: 700; }
-  .card.paper   { border-left-color: var(--paper); }
-  .card.plastic { border-left-color: var(--plastic); }
-  .card.metal   { border-left-color: var(--metal); }
-  .card.error   { border-left-color: var(--error); }
+  .card .d { margin: 4px 0 0; color: var(--muted); }
+  .card.recyclable { border-left-color: var(--accent); }
+  .card.recyclable .v { color: var(--accent); }
+  .card.paper { border-left-color: var(--paper); }
+  .card.error { border-left-color: var(--error); }
   .card.error .v { color: var(--error); font-size: 1.05rem; font-weight: 600; }
   .card.loading .v { font-size: 1.05rem; font-weight: 600; color: var(--muted); }
 </style>
 </head>
 <body>
 <main>
-  <h1>Phân loại rác bằng AI</h1>
-  <p class="sub">Chọn một ảnh rác, AI sẽ cho biết đó là giấy, nhựa hay kim loại.</p>
+  <h1>AI Waste Classifier</h1>
+  <p class="sub">Choose a photo of waste and the AI will tell you whether it can be recycled.</p>
 
   <label class="drop" id="drop">
-    <input type="file" id="file" accept="image/jpeg,image/png,image/webp" aria-label="Chọn ảnh rác">
-    <img id="preview" alt="Ảnh bạn đã chọn">
+    <input type="file" id="file" accept="image/jpeg,image/png,image/webp" aria-label="Choose a waste image">
+    <img id="preview" alt="Your selected image">
     <div class="hint">
-      <strong>Bấm để chọn ảnh hoặc kéo thả vào đây</strong>
-      <span>JPG, PNG hoặc WebP, tối đa 5 MB</span>
+      <strong>Click to choose an image, or drag and drop it here</strong>
+      <span>JPG, PNG or WebP, up to 5 MB</span>
     </div>
   </label>
 
   <div class="actions">
-    <button id="run" type="button" disabled>Phân loại</button>
-    <button id="clear" type="button" disabled>Chọn ảnh khác</button>
+    <button id="run" type="button" disabled>Classify</button>
+    <button id="clear" type="button" disabled>Choose another image</button>
   </div>
 
   <div id="result" aria-live="polite"></div>
 </main>
 
 <script>
-  // Khi mở bằng Docker, trang và API cùng địa chỉ nên để trống.
-  // Khi mở trực tiếp file index.html (để thử giao diện), gọi tới backend ở localhost:8000.
+  // When opened through Docker, the page and the API share one address, so this stays empty.
+  // When index.html is opened directly as a file (to try the interface), call the backend at localhost:8000.
   const API_BASE = location.protocol === "file:" ? "http://localhost:8000" : "";
   const ALLOWED = ["image/jpeg", "image/png", "image/webp"];
   const MAX_MB = 5;
-  const LABELS = { paper: "Giấy", plastic: "Nhựa", metal: "Kim loại" };
+
+  // These three labels mean "recyclable waste".
+  const RECYCLABLE = { glass: "Glass", plastic: "Plastic", metal: "Metal" };
+  // Every other label is shown as it is.
+  const OTHER = { paper: "Paper", organic: "Organic waste", not_waste: "Not waste", unknown: "Other material / unclear" };
 
   const drop = document.getElementById("drop");
   const input = document.getElementById("file");
@@ -106,7 +110,7 @@
   const result = document.getElementById("result");
   let current = null;
 
-  function show(kind, key, value) {
+  function show(kind, key, value, detail) {
     result.innerHTML = "";
     if (!kind) return;
     const card = document.createElement("div");
@@ -114,6 +118,10 @@
     const k = document.createElement("p"); k.className = "k"; k.textContent = key;
     const v = document.createElement("p"); v.className = "v"; v.textContent = value;
     card.append(k, v);
+    if (detail) {
+      const d = document.createElement("p"); d.className = "d"; d.textContent = detail;
+      card.append(d);
+    }
     result.append(card);
   }
 
@@ -121,11 +129,11 @@
     show(null);
     if (!file) return;
     if (!ALLOWED.includes(file.type)) {
-      show("error", "Không dùng được ảnh này", "Hãy chọn ảnh JPG, PNG hoặc WebP.");
+      show("error", "Can't use this image", "Please choose a JPG, PNG or WebP image.");
       return;
     }
     if (file.size > MAX_MB * 1024 * 1024) {
-      show("error", "Không dùng được ảnh này", "Ảnh lớn hơn " + MAX_MB + " MB. Hãy chọn ảnh nhỏ hơn.");
+      show("error", "Can't use this image", "The image is larger than " + MAX_MB + " MB. Please choose a smaller one.");
       return;
     }
     current = file;
@@ -157,22 +165,28 @@
   runBtn.addEventListener("click", async () => {
     if (!current) return;
     runBtn.disabled = true; clearBtn.disabled = true;
-    show("loading", "Đang xử lý", "Đang phân loại…");
+    show("loading", "Processing", "Classifying…");
     try {
       const form = new FormData();
-      form.append("file", current);              // tên field "file" khớp với backend
+      form.append("file", current);              // the field name "file" matches the backend
       const res = await fetch(API_BASE + "/predict", { method: "POST", body: form });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        // FastAPI trả lỗi dạng {"detail": "..."}
-        const msg = typeof data.detail === "string" ? data.detail : "Mã lỗi " + res.status;
-        show("error", "Không phân loại được", msg);
+        // FastAPI returns errors as {"detail": "..."}
+        const msg = typeof data.detail === "string" ? data.detail : "Error code " + res.status;
+        show("error", "Could not classify", msg);
         return;
       }
       const label = data.label;
-      show(LABELS[label] ? label : "", "Kết quả", LABELS[label] || String(label));
+      if (RECYCLABLE[label]) {
+        show("recyclable", "Result", "Recyclable waste", "Material: " + RECYCLABLE[label]);
+      } else if (OTHER[label]) {
+        show(label, "Result", OTHER[label]);
+      } else {
+        show("", "Result", String(label));
+      }
     } catch (err) {
-      show("error", "Không kết nối được máy chủ", "Kiểm tra backend đã chạy chưa (docker ps) rồi thử lại.");
+      show("error", "Could not reach the server", "Check that the backend is running (docker ps), then try again.");
     } finally {
       runBtn.disabled = false; clearBtn.disabled = false;
     }
