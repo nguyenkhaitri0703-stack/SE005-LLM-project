@@ -1,0 +1,10 @@
+# Thêm GPU NVIDIA cho Ollama: docker compose -f compose.yaml -f compose.gpu.yaml up --build --abort-on-container-exit
+services:
+  ollama:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

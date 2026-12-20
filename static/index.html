@@ -70,8 +70,8 @@
 </head>
 <body>
 <main>
-  <h1>AI Waste Classifier</h1>
-  <p class="sub">Choose a photo of waste and the AI will tell you whether it can be recycled.</p>
+  <h1>Phân loại rác bằng AI</h1>
+  <p class="sub">Chọn một ảnh rác, AI sẽ cho biết đó là giấy, nhựa hay kim loại.</p>
 
   <label class="drop" id="drop">
     <input type="file" id="file" accept="image/jpeg,image/png,image/webp" aria-label="Choose a waste image">
@@ -96,11 +96,7 @@
   const API_BASE = location.protocol === "file:" ? "http://localhost:8000" : "";
   const ALLOWED = ["image/jpeg", "image/png", "image/webp"];
   const MAX_MB = 5;
-
-  // These three labels mean "recyclable waste".
-  const RECYCLABLE = { glass: "Glass", plastic: "Plastic", metal: "Metal" };
-  // Every other label is shown as it is.
-  const OTHER = { paper: "Paper", organic: "Organic waste", not_waste: "Not waste", unknown: "Other material / unclear" };
+  const LABELS = { paper: "Giấy", plastic: "Nhựa", metal: "Kim loại" };
 
   const drop = document.getElementById("drop");
   const input = document.getElementById("file");

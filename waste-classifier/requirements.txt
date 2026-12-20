@@ -1,9 +1,0 @@
-# Backend + web (Người 3)
-fastapi
-uvicorn
-python-multipart
-
-# Model (Người 2)
-gradio==6.33.0
-pillow==13.0.0
-requests==2.34.2
