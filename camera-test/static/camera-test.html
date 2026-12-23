@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Thử camera quét rác</title>
+<style>
+  :root { --bg: #f2f6f3; --surface: #fff; --ink: #14302b; --muted: #5d716c; --line: #cfdcd6; --accent: #1f7a5a; --error: #b3261e; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; line-height: 1.5; }
+  main { max-width: 520px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 1.3rem; margin: 0 0 4px; }
+  p { margin: 0 0 12px; color: var(--muted); }
+  #stage { position: relative; background: #0c1a17; border-radius: 14px; overflow: hidden; height: 60vh; height: 60svh; }
+  #stage video, #stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  #result { min-height: 3.4em; margin: 12px 0; padding: 10px 14px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); font-weight: 600; }
+  #result.error { color: var(--error); border-color: var(--error); }
+  #speed { font-variant-numeric: tabular-nums; }
+  .actions { display: flex; gap: 10px; }
+  button { flex: 1; min-height: 48px; font: inherit; font-weight: 600; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
+  button.main { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: .45; }
+  button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  pre { white-space: pre-wrap; user-select: all; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px; font-size: .85rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Thử camera quét rác</h1>
+  <p>Bản thử tốc độ. Model có sẵn, chưa học về rác, nên chỉ gọi tên đồ vật bằng tiếng Anh.</p>
+  <div id="stage"><video id="video" playsinline muted></video><canvas id="overlay"></canvas></div>
+  <div id="result" role="status">Bấm "Mở camera" để bắt đầu.</div>
+  <div class="actions">
+    <button id="toggle" class="main" type="button">Mở camera</button>
+    <button id="bench" type="button" disabled>Đo tốc độ</button>
+  </div>
+  <p id="speed"></p>
+  <pre id="report" hidden></pre>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/ort.webgpu.min.js"></script>
+<script src="scan.js"></script>
+<script>
+  const $ = id => document.getElementById(id);
+  const video = $("video"), overlay = $("overlay"), draw = overlay.getContext("2d");
+  const DETECT_SIZE = 416, CLASS_SIZE = 224, MIN_SCORE = 0.35, SCAN_FRAMES = 5;
+  const work = document.createElement("canvas");
+  const pen = work.getContext("2d", { willReadFrequently: true });
+  const tracker = new HoldTracker();
+  let names, detector, classifier, backend, stream = null, looping = null, scan = null;
+
+  function say(text, isError = false) {
+    if ($("result").textContent !== text) $("result").textContent = text;
+    $("result").classList.toggle("error", isError);
+  }
+
+  // Vẽ phần src của khung hình vào ô vuông rồi đổi sang tensor RGB 0..1.
+  function toTensor(size, src, dst) {
+    work.width = work.height = size;
+    pen.fillStyle = "rgb(114,114,114)";
+    pen.fillRect(0, 0, size, size);
+    pen.drawImage(video, src.x, src.y, src.w, src.h, dst.x, dst.y, dst.w, dst.h);
+    const rgba = pen.getImageData(0, 0, size, size).data, n = size * size, out = new Float32Array(3 * n);
+    for (let i = 0; i < n; i++) {
+      out[i] = rgba[4 * i] / 255;
+      out[n + i] = rgba[4 * i + 1] / 255;
+      out[2 * n + i] = rgba[4 * i + 2] / 255;
+    }
+    return new ort.Tensor("float32", out, [1, 3, size, size]);
+  }
+
+  async function run(session, input) {
+    const out = await session.run({ [session.inputNames[0]]: input });
+    return out[session.outputNames[0]];
+  }
+
+  async function detect(session, size) {
+    const w = video.videoWidth, h = video.videoHeight, lb = letterbox(w, h, size);
+    const input = toTensor(size, { x: 0, y: 0, w, h }, { x: lb.dx, y: lb.dy, w: w * lb.scale, h: h * lb.scale });
+    const out = await run(session, input);
+    return toBoxes(out.data, out.dims[2], lb, w, h, MIN_SCORE);
+  }
+
+  async function classify(session, box) {
+    // Cắt hình vuông quanh vật, thêm 10% viền để không mất mép.
+    const side = Math.max(box.x2 - box.x1, box.y2 - box.y1) * 1.1;
+    const src = { x: (box.x1 + box.x2 - side) / 2, y: (box.y1 + box.y2 - side) / 2, w: side, h: side };
+    return (await run(session, toTensor(CLASS_SIZE, src, { x: 0, y: 0, w: CLASS_SIZE, h: CLASS_SIZE }))).data;
+  }
+
+  const open = (file, ep) => ort.InferenceSession.create("model/" + file, { executionProviders: [ep] });
+
+  async function loadModels() {
+    names = await (await fetch("model/names.json")).json();
+    for (const ep of navigator.gpu ? ["webgpu", "wasm"] : ["wasm"]) {
+      try {
+        detector = await open("yolo26n.onnx", ep);
+        classifier = await open("yolo26n-cls.onnx", ep);
+        await detect(detector, DETECT_SIZE); // lần chạy đầu luôn chậm, và lộ lỗi nếu GPU không hợp
+        backend = ep;
+        return;
+      } catch (err) {
+        console.warn(ep, err);
+        if (ep === "wasm") throw err;
+      }
+    }
+  }
+
+  function paint(others, status) {
+    const w = overlay.width = video.videoWidth, h = overlay.height = video.videoHeight, unit = Math.max(w, h) / 320;
+    draw.font = `600 ${8 * unit}px system-ui`;
+    // status.box còn giữ vị trí cũ khi model mất dấu chốc lát, nên khung không nhấp nháy.
+    for (const b of status.box ? [...others, status.box] : others) {
+      const main = b === status.box;
+      draw.lineWidth = main ? 2.5 * unit : unit;
+      draw.strokeStyle = main ? (status.state === "locked" ? "#4be3a5" : "#ffd24a") : "rgba(255,255,255,.7)";
+      draw.strokeRect(b.x1, b.y1, b.x2 - b.x1, b.y2 - b.y1);
+      if (main && status.state === "holding") {
+        draw.fillStyle = "#ffd24a";
+        draw.fillRect(b.x1, b.y2 - 4 * unit, (b.x2 - b.x1) * status.progress, 4 * unit);
+      }
+    }
+  }
+
+  async function step() {
+    const start = performance.now();
+    const boxes = await detect(detector, DETECT_SIZE);
+    const target = pickCentral(boxes, video.videoWidth, video.videoHeight, tracker.anchor);
+    const status = tracker.update(target, performance.now());
+    paint(boxes.filter(b => b !== target), status);
+
+    if (status.state === "scan") scan = { sum: null, frames: 0 };
+    if (status.state === "holding" || status.state === "none") {
+      scan = null;
+      say(status.state === "none" ? "Đưa camera vào một món đồ." : "Giữ yên máy…");
+    }
+    if (scan && target && scan.frames < SCAN_FRAMES) {
+      say("Đang đọc…");
+      const scores = await classify(classifier, target);
+      scan.sum = scan.sum ? scan.sum.map((v, i) => v + scores[i]) : Float32Array.from(scores);
+      if (++scan.frames === SCAN_FRAMES) {
+        const best = scan.sum.indexOf(Math.max(...scan.sum));
+        say(`${names.imagenet[best]} · ${Math.round(100 * scan.sum[best] / SCAN_FRAMES)}%`);
+      }
+    }
+    return performance.now() - start;
+  }
+
+  async function loop() {
+    let average = 0;
+    while (stream) {
+      const ms = await step();
+      average = average ? average * 0.9 + ms * 0.1 : ms;
+      $("speed").textContent = `${(1000 / average).toFixed(1)} khung hình/giây · ${backend} · ảnh ${DETECT_SIZE}`;
+      await new Promise(requestAnimationFrame);
+    }
+  }
+
+  const start = () => { looping = loop().catch(fail); };
+
+  function stop() {
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    stream = null;
+    scan = null;
+    tracker.reset();
+    video.srcObject = null;
+    draw.clearRect(0, 0, overlay.width, overlay.height);
+    $("toggle").textContent = "Mở camera";
+    $("bench").disabled = true;
+  }
+
+  function fail(err) {
+    console.error(err);
+    stop();
+    say({
+      NotAllowedError: "Bạn chưa cho phép dùng camera. Mở quyền camera cho trang này trong cài đặt trình duyệt rồi thử lại.",
+      NotFoundError: "Không tìm thấy camera trên máy này.",
+      NotReadableError: "Camera đang được ứng dụng khác dùng. Đóng ứng dụng đó rồi thử lại.",
+    }[err.name] || "Có lỗi: " + err.message, true);
+  }
+
+  $("toggle").addEventListener("click", async () => {
+    if (stream) { stop(); await looping; say("Đã dừng."); return; }
+    if (!navigator.mediaDevices) { say("Camera chỉ chạy khi mở trang bằng HTTPS hoặc localhost.", true); return; }
+    if (!window.ort) { say("Không tải được bộ chạy model. Kiểm tra mạng rồi tải lại trang.", true); return; }
+    $("toggle").disabled = true;
+    try {
+      say("Đang mở camera…");
+      stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: "environment", width: { ideal: 1280 }, height: { ideal: 720 } } });
+      video.srcObject = stream;
+      await video.play();
+      if (!backend) { say("Đang tải model (lần đầu hơi lâu)…"); await loadModels(); }
+      $("toggle").textContent = "Dừng";
+      $("bench").disabled = false;
+      start();
+    } catch (err) { fail(err); }
+    $("toggle").disabled = false;
+  });
+
+  $("bench").addEventListener("click", async () => {
+    $("bench").disabled = $("toggle").disabled = true;
+    const live = stream;
+    stream = null;           // tạm ngưng vòng quét, camera vẫn mở
+    await looping;
+    const lines = [navigator.userAgent, `camera ${video.videoWidth}x${video.videoHeight}`];
+    const time = async job => {
+      for (let i = 0; i < 3; i++) await job();
+      const from = performance.now();
+      for (let i = 0; i < 15; i++) await job();
+      return (performance.now() - from) / 15;
+    };
+    const middle = { x1: video.videoWidth / 4, y1: video.videoHeight / 4, x2: video.videoWidth * 3 / 4, y2: video.videoHeight * 3 / 4 };
+    for (const ep of ["webgpu", "wasm"]) {
+      try {
+        if (ep === "webgpu" && !navigator.gpu) throw new Error("máy không hỗ trợ");
+        const d = await open("yolo26n.onnx", ep), c = await open("yolo26n-cls.onnx", ep);
+        for (const size of [320, 416, 640]) {
+          say(`Đang đo ${ep}, ảnh ${size}…`);
+          const ms = await time(() => detect(d, size));
+          lines.push(`${ep} tìm vật ${size}: ${ms.toFixed(0)} ms (${(1000 / ms).toFixed(1)} khung hình/giây)`);
+        }
+        lines.push(`${ep} đọc vật 224: ${(await time(() => classify(c, middle))).toFixed(0)} ms`);
+        await d.release();
+        await c.release();
+      } catch (err) { lines.push(`${ep}: không chạy được (${err.message})`); }
+    }
+    $("report").textContent = lines.join("\n");
+    $("report").hidden = false;
+    say("Đo xong. Chép bảng bên dưới gửi lại.");
+    stream = live;
+    tracker.reset();
+    $("bench").disabled = $("toggle").disabled = false;
+    start();
+  });
+</script>
+</body>
+</html>
