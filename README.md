@@ -133,3 +133,6 @@ Lưu ý triển khai: CD đang tự deploy lên Render, nhưng Render không có
 | `test/` | Test của backend |
  
 ---
+
+## Giấy phép
+Dự án dùng giấy phép AGPL-3.0 (xem file `LICENSE`) vì có sử dụng Ultralytics YOLO26.
