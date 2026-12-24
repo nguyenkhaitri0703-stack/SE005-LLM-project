@@ -1,11 +1,11 @@
 # Train model đọc chất liệu
 
-So sánh ba CNN (MobileNetV3-Large, EfficientNet-B0, EfficientNetV2-B1) và một vision transformer nhỏ (DeiT-Tiny). Model nào tốt hơn model đang dùng thì được chép vào `static/model/waste.onnx` cho trang web. Chạy trên laptop có GPU NVIDIA. Mọi thứ nặng đặt ở ổ D.
+So sánh ba CNN (MobileNetV3-Large, EfficientNet-B0, EfficientNetV2-B1) và một vision transformer nhỏ (DeiT-Tiny). Model nào tốt hơn model đang dùng thì được chép vào `static/model/waste.onnx` cho trang web. **Chỉ cần đọc phần này nếu muốn train lại**, vì model đã train có sẵn trong `static/model/`. Cần máy Windows có GPU NVIDIA. Lần train đầy đủ của nhóm mất hơn 4 giờ trên RTX 4050. Hướng dẫn đặt mọi thứ nặng ở ổ D; máy không có ổ D thì đổi đường dẫn.
 
 ## 1. Cài đặt (một lần)
 
 ```powershell
-cd C:\Users\THANGNGUYEN\Downloads\SE005-LLM-project
+cd "C:\đường\dẫn\tới\SE005-LLM-project"
 $env:TMP = $env:TEMP = "D:\waste-tmp"; mkdir D:\waste-tmp -Force
 python -m venv D:\waste-venv
 D:\waste-venv\Scripts\python -m pip install --no-cache-dir torch torchvision --index-url https://download.pytorch.org/whl/cu132
@@ -51,7 +51,7 @@ Các bộ còn lại tải bằng trình duyệt, rồi giải nén vào đúng 
 ## 3. Chạy
 
 ```powershell
-cd C:\Users\THANGNGUYEN\Downloads\SE005-LLM-project
+cd "C:\đường\dẫn\tới\SE005-LLM-project"
 $env:HF_HOME = "D:\waste-hf"
 D:\waste-venv\Scripts\python ai-model/cnn/train.py D:/waste-data --check
 D:\waste-venv\Scripts\python ai-model/cnn/train.py D:/waste-data
@@ -65,7 +65,7 @@ D:\waste-venv\Scripts\python ai-model/cnn/train.py D:/waste-data
 | `paging file is too small` | đóng bớt trình duyệt, game, Docker rồi chạy lại |
 | `Chưa có ảnh nào cho nhãn ...` | giải nén sai thư mục |
 
-Kết quả chi tiết (confusion matrix, ngưỡng, thời gian) nằm ở `ai-model/cnn/runs/report.json`.
+Kết quả chi tiết (confusion matrix, ngưỡng, thời gian) nằm ở `ai-model/cnn/runs/report.json` trên máy đã train (không đưa lên GitHub). Bảng kết quả của nhóm có trong [README chính](../../README.md#kết-quả).
 
 ## 4. Train model tìm vật (YOLO26n)
 
@@ -76,7 +76,7 @@ Tải `TACO.zip` (2,7 GB) từ https://zenodo.org/records/3587843 vào `D:\waste
 ```powershell
 cd D:\waste-data\taco
 tar -xf TACO.zip
-cd C:\Users\THANGNGUYEN\Downloads\SE005-LLM-project
+cd "C:\đường\dẫn\tới\SE005-LLM-project"
 $env:TMP = $env:TEMP = "D:\waste-tmp"
 D:\waste-venv\Scripts\python -m pip install --no-cache-dir -r ai-model/cnn/requirements.txt
 D:\waste-venv\Scripts\python ai-model/cnn/train_detector.py D:/waste-data --check
