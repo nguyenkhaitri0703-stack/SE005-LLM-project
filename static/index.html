@@ -453,6 +453,7 @@
   const SCAN_FRAMES = 5, SHOW_MS = 4000; // readings averaged per item; how long a tapped result stays
   let camRun = null;                     // the camera session in progress, so a stale one can tell it was stopped
   let scan = null;                       // { readings, text } for the item being read
+  let awake = null;                      // keeps the phone screen on while scanning
   let manual = null;                     // { box, until } when the user tapped instead of holding still
 
   const camSay = text => { if ($("camHint").textContent !== text) $("camHint").textContent = text; };
@@ -460,6 +461,8 @@
   function stopCamera(message = "Point the camera at one item and hold still for a second.") {
     camRun = scan = manual = null;
     pausedUntil = 0;
+    awake?.release();
+    awake = null;
     tracker.reset();
     cam.srcObject?.getTracks().forEach(track => track.stop());
     cam.srcObject = null;
@@ -532,6 +535,10 @@
       stream.getVideoTracks()[0].addEventListener("ended", () => { if (camRun === mine) stopCamera("The camera was closed. Open it again to continue."); });
       cam.srcObject = stream;
       await cam.play();
+      navigator.wakeLock?.request("screen").then(lock => {
+        if (camRun === mine) awake = lock;
+        else lock.release();
+      }).catch(() => {}); // refused on low battery; scanning still works
       camSay("Loading the AI… (the first time takes longer)");
       const models = await loadModels();
       if (camRun !== mine) return;

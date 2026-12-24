@@ -28,9 +28,16 @@ function run(session, input) {
   return turn;
 }
 
-async function open(ep) {
-  const [detector, classifier] = await Promise.all(["yolo26n.onnx", "waste.onnx"].map(file =>
-    ort.InferenceSession.create("model/" + file, { executionProviders: [ep] })));
+// "no-cache": luôn hỏi máy chủ xem file có bản mới không, để vừa cập nhật model là điện thoại dùng ngay.
+async function download(file) {
+  const response = await fetch("model/" + file, { cache: "no-cache" });
+  if (!response.ok) throw new Error("The AI model file is missing on the server.");
+  return response;
+}
+
+async function open(ep, files) {
+  const [detector, classifier] = await Promise.all(files.map(bytes =>
+    ort.InferenceSession.create(bytes, { executionProviders: [ep] })));
   // Lần chạy đầu luôn chậm, và lộ lỗi ngay nếu GPU không hợp.
   await run(detector, new ort.Tensor("float32", new Float32Array(3 * DETECT_SIZE ** 2), [1, 3, DETECT_SIZE, DETECT_SIZE]));
   await run(classifier, new ort.Tensor("float32", new Float32Array(3 * CLASS_SIZE ** 2), [1, 3, CLASS_SIZE, CLASS_SIZE]));
@@ -40,10 +47,11 @@ async function open(ep) {
 function loadModels() {
   if (!window.ort) return Promise.reject(new Error("The AI engine could not be downloaded. Check your connection and reload the page."));
   models ??= (async () => {
-    const response = await fetch("model/waste.json");
-    if (!response.ok) throw new Error("The AI model file is missing on the server.");
-    const { labels, threshold } = await response.json();
-    const sessions = await (navigator.gpu ? open("webgpu").catch(err => { console.warn(err); return open("wasm"); }) : open("wasm"));
+    const { labels, threshold } = await (await download("waste.json")).json();
+    const files = await Promise.all(["yolo26n.onnx", "waste.onnx"].map(async f => new Uint8Array(await (await download(f)).arrayBuffer())));
+    const sessions = await (navigator.gpu
+      ? open("webgpu", files).catch(err => { console.warn(err); return open("wasm", files); })
+      : open("wasm", files));
     return { ...sessions, labels, threshold };
   })().catch(err => { models = null; throw err; }); // lỗi mạng thì lần sau được thử lại
   return models;

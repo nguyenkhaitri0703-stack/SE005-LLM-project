@@ -1,6 +1,6 @@
 # Train model đọc chất liệu
 
-So sánh hai CNN (MobileNetV3-Large, EfficientNet-B0) và một vision transformer nhỏ (DeiT-Tiny), rồi xuất model tốt nhất ra `static/model/waste.onnx` cho trang web. Chạy trên laptop có GPU NVIDIA. Mọi thứ nặng đặt ở ổ D.
+So sánh ba CNN (MobileNetV3-Large, EfficientNet-B0, EfficientNetV2-B1) và một vision transformer nhỏ (DeiT-Tiny). Model nào tốt hơn model đang dùng thì được chép vào `static/model/waste.onnx` cho trang web. Chạy trên laptop có GPU NVIDIA. Mọi thứ nặng đặt ở ổ D.
 
 ## 1. Cài đặt (một lần)
 
@@ -22,6 +22,8 @@ D:\waste-data\
   garbage\     Garbage Dataset  https://www.kaggle.com/datasets/sumn2u/garbage-classification-v2 (cần tài khoản Kaggle)
   realwaste\   RealWaste        https://archive.ics.uci.edu/dataset/908/realwaste
   coco\        COCO val2017     lệnh tải ở dưới
+  taco\        TACO             https://zenodo.org/records/3587843 (rác thật ngoài đường)
+  caltech\     Caltech-256      không bắt buộc, đồ vật thường ngày; lệnh tải ở dưới
   my-photos\   ảnh test tự chụp, chia thư mục: paper plastic metal organic not_waste unknown
   web-photos\  ảnh test lấy trên internet, chia thư mục như trên
 ```
@@ -35,9 +37,16 @@ curl.exe -O http://images.cocodataset.org/annotations/annotations_trainval2017.z
 tar -xf val2017.zip; tar -xf annotations_trainval2017.zip
 ```
 
-Hai bộ còn lại tải bằng trình duyệt, rồi giải nén vào đúng thư mục `garbage` và `realwaste`. Tên thư mục con bên trong giữ nguyên.
+```powershell
+mkdir D:\waste-data\caltech -Force
+cd D:\waste-data\caltech
+curl.exe -L -O https://data.caltech.edu/records/nyy15-4j048/files/256_ObjectCategories.tar
+tar -xf 256_ObjectCategories.tar
+```
 
-`my-photos` và `web-photos` chỉ dùng để test, được chấm điểm riêng. Ảnh trong phần dạy trông giống ảnh test sẽ tự bị bỏ.
+Các bộ còn lại tải bằng trình duyệt, rồi giải nén vào đúng thư mục `garbage`, `realwaste` và `taco`. Tên thư mục con bên trong giữ nguyên.
+
+`my-photos` và `web-photos` chỉ dùng để test, được chấm điểm riêng. Ảnh test là bản chép từ Garbage Dataset hoặc RealWaste sẽ tự bị bỏ. 20% số ảnh TACO cũng được giữ lại làm bộ test rác ngoài đường.
 
 ## 3. Chạy
 
@@ -82,3 +91,4 @@ Script so model mới với model cũ trên ảnh chưa dùng để dạy, và c
 - S. Single, S. Iranmanesh, R. Raad, *RealWaste*, UCI Machine Learning Repository, doi:10.24432/C5SS4G. CC BY 4.0.
 - T.-Y. Lin và cộng sự, *Microsoft COCO: Common Objects in Context*, https://cocodataset.org.
 - P. F. Proença, P. Simões, *TACO: Trash Annotations in Context for Litter Detection*, arXiv:2003.06975.
+- G. Griffin, A. Holub, P. Perona, *Caltech 256*, CaltechDATA, https://data.caltech.edu/records/nyy15-4j048.
