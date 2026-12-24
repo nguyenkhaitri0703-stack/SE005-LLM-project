@@ -10,8 +10,18 @@ from fastapi.staticfiles import StaticFiles
 
 from app.app import app
 
+
+class FreshFiles(StaticFiles):
+    """Trình duyệt phải hỏi lại máy chủ trước khi dùng file đã lưu, để không chạy lẫn code cũ với code mới."""
+
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 app.mount(
     "/",
-    StaticFiles(directory=Path(__file__).parent / "static", html=True),
+    FreshFiles(directory=Path(__file__).parent / "static", html=True),
     name="static",
 )

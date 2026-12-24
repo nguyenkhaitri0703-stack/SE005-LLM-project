@@ -36,8 +36,9 @@ async function download(file) {
 }
 
 async function open(ep, files) {
-  const [detector, classifier] = await Promise.all(files.map(bytes =>
-    ort.InferenceSession.create(bytes, { executionProviders: [ep] })));
+  // Mở lần lượt: ONNX Runtime không cho mở hai model WebGPU cùng lúc, làm vậy trang bị treo.
+  const detector = await ort.InferenceSession.create(files[0], { executionProviders: [ep] });
+  const classifier = await ort.InferenceSession.create(files[1], { executionProviders: [ep] });
   // Lần chạy đầu luôn chậm, và lộ lỗi ngay nếu GPU không hợp.
   await run(detector, new ort.Tensor("float32", new Float32Array(3 * DETECT_SIZE ** 2), [1, 3, DETECT_SIZE, DETECT_SIZE]));
   await run(classifier, new ort.Tensor("float32", new Float32Array(3 * CLASS_SIZE ** 2), [1, 3, CLASS_SIZE, CLASS_SIZE]));

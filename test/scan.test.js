@@ -1,5 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs"), path = require("node:path"), vm = require("node:vm");
 const { letterbox, iou, toBoxes, keepSteady, pickCentral, tapBox, decide, toSegments, HoldTracker } = require("../static/scan.js");
 
 const box = (x1, y1, x2, y2) => ({ x1, y1, x2, y2 });
@@ -99,4 +100,23 @@ test("video: một khung đọc sai không cắt vụn đoạn, mất vật thì
   const frames = [paper, paper, slip, paper, null, plastic, plastic].map((probs, i) => ({ t: i / 2, probs }));
   assert.deepEqual(toSegments(frames, labels, 0.3).map(s => [s.label, s.start, s.end]), [["paper", 0, 1.5], ["plastic", 2.5, 3]]);
   assert.deepEqual(toSegments([{ t: 0, probs: null }], labels, 0.3), []);
+});
+
+test("hai model được mở lần lượt, vì mở WebGPU cùng lúc làm trang bị treo", async () => {
+  let opening = 0;
+  const session = { inputNames: ["i"], outputNames: ["o"], run: async () => ({ o: {} }) };
+  const create = async () => {
+    assert.equal(++opening, 1, "đang mở model khác");
+    await new Promise(done => setTimeout(done, 5));
+    opening--;
+    return session;
+  };
+  const ort = { InferenceSession: { create }, Tensor: class {} };
+  const page = vm.createContext({
+    ort, window: { ort }, navigator: { gpu: {} }, console, Uint8Array, Float32Array,
+    document: { createElement: () => ({ getContext: () => ({}) }) },
+    fetch: async () => ({ ok: true, json: async () => ({ labels, threshold: 0.3 }), arrayBuffer: async () => new ArrayBuffer(1) }),
+  });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../static/ai.js"), "utf8"), page);
+  assert.equal((await vm.runInContext("loadModels()", page)).detector, session);
 });
