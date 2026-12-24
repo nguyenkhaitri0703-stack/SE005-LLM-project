@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { letterbox, iou, toBoxes, pickCentral, tapBox, HoldTracker } = require("../static/scan.js");
+const { letterbox, iou, toBoxes, keepSteady, pickCentral, tapBox, decide, toSegments, HoldTracker } = require("../static/scan.js");
 
 const box = (x1, y1, x2, y2) => ({ x1, y1, x2, y2 });
 const bottle = box(100, 100, 200, 300);
@@ -18,6 +18,12 @@ test("khung được đổi về đúng pixel của ảnh gốc và bỏ khung t
 test("khung tràn mép bị cắt vào trong ảnh", () => {
   const [b] = toBoxes([0, 160, 100, 100, 0.9], 1, letterbox(640, 640, 320), 640, 640, 0.4);
   assert.equal(b.x1, 0);
+});
+
+test("vật đang theo dõi được giữ dù điểm tụt, vật mới điểm thấp thì bỏ", () => {
+  const weak = { ...bottle, score: 0.2 }, other = { ...box(400, 0, 500, 90), score: 0.2 };
+  assert.deepEqual(keepSteady([weak, other], bottle, 0.35), [weak]);
+  assert.deepEqual(keepSteady([weak, other], null, 0.35), []);
 });
 
 test("chọn vật gần giữa màn hình", () => {
@@ -64,16 +70,33 @@ test("không quét khi vật đang mất dấu", () => {
   assert.equal(t.update(null, 1750).state, "holding");
 });
 
-test("lia sang vật khác thì bỏ kết quả cũ", () => {
-  const t = new HoldTracker();
+test("lia sang vật khác thì bỏ kết quả cũ, thoáng thấy vật khác thì không", () => {
+  const t = new HoldTracker(), other = box(400, 100, 500, 300);
   t.update(bottle, 0);
-  t.update(bottle, 1000);
-  assert.equal(t.update(box(400, 100, 500, 300), 1100).state, "holding");
-  assert.equal(iou(bottle, box(400, 100, 500, 300)), 0);
+  assert.deepEqual(t.update(other, 200), { state: "holding", progress: 0.2, box: bottle, fresh: false });
+  assert.equal(t.update(bottle, 400).progress, 0.4);
+  assert.equal(t.update(bottle, 700).progress, 0.7);
+  assert.equal(t.update(bottle, 1000).state, "scan");
+  assert.equal(t.update(other, 1300).state, "locked");
+  assert.deepEqual(t.update(other, 1500), { state: "holding", progress: 0, box: other, fresh: true });
 });
 
 test("chạm vào màn hình dọc ra đúng chỗ trên khung hình ngang bị cắt hai bên", () => {
   // 1280×720 phủ kín 360×720: tỉ lệ 1, mỗi bên bị cắt 460
   assert.deepEqual(tapBox(180, 360, 360, 720, 1280, 720), { x1: 550, y1: 270, x2: 730, y2: 450 });
   assert.deepEqual(tapBox(90, 90, 360, 720, 1280, 720), { x1: 460, y1: 0, x2: 640, y2: 180 });
+});
+
+const labels = ["paper", "plastic", "unknown"];
+
+test("nhãn lấy trung bình nhiều lần đọc, không chắc thì trả unknown", () => {
+  assert.equal(decide([[0.9, 0.1, 0], [0.3, 0.7, 0], [0.9, 0.1, 0]], labels, 0.5).label, "paper");
+  assert.equal(decide([[0.4, 0.35, 0.25]], labels, 0.5).label, "unknown");
+});
+
+test("video: một khung đọc sai không cắt vụn đoạn, mất vật thì sang đoạn mới", () => {
+  const paper = [0.9, 0.1, 0], slip = [0.4, 0.6, 0], plastic = [0, 1, 0];
+  const frames = [paper, paper, slip, paper, null, plastic, plastic].map((probs, i) => ({ t: i / 2, probs }));
+  assert.deepEqual(toSegments(frames, labels, 0.3).map(s => [s.label, s.start, s.end]), [["paper", 0, 1.5], ["plastic", 2.5, 3]]);
+  assert.deepEqual(toSegments([{ t: 0, probs: null }], labels, 0.3), []);
 });

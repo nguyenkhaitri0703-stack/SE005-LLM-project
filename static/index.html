@@ -38,6 +38,25 @@
   .drop strong { display: block; font-size: 1.05rem; }
   .drop span { color: var(--muted); font-size: .9rem; }
   .drop.has-image { border-style: solid; padding: 0; }
+  .modes { display: flex; gap: 6px; margin-bottom: 16px; padding: 4px; border-radius: 12px; background: #e1ebe6; }
+  .modes button { flex: 1; min-height: 44px; padding: 8px; border: 0; background: transparent; color: var(--muted); }
+  .modes button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 3px rgb(20 48 43 / .18); }
+  [hidden] { display: none !important; }
+
+  .stage { position: relative; overflow: hidden; border-radius: 14px; background: #0c1a17; }
+  .stage video { display: block; width: 100%; max-height: 60vh; }
+  .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+  #camStage { height: 60vh; height: 60svh; cursor: crosshair; }
+  #camStage video { height: 100%; max-height: none; }
+  #camStage video, #camStage canvas { object-fit: cover; }
+  .hint-line { margin: 10px 0 0; min-height: 1.5em; color: var(--muted); }
+  .segments { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+  .segments button { width: 100%; display: flex; gap: 12px; text-align: left; border-left: 6px solid var(--neutral); }
+  .segments button.recyclable { border-left-color: var(--accent); }
+  .segments time { color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+  .second { margin-top: 10px; width: 100%; }
+  .card + .card { margin-top: 10px; }
+
   #preview { display: none; width: 100%; max-height: 360px; object-fit: contain; background: #e8efeb; }
   .drop.has-image #preview { display: block; }
   .drop.has-image .hint { display: none; }
@@ -48,7 +67,7 @@
     border: 1px solid var(--line); background: var(--surface); color: var(--ink);
   }
   button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
-  #run { flex: 1; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .main { flex: 1; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
   button:disabled { opacity: .45; cursor: not-allowed; }
 
   #result { margin-top: 20px; min-height: 1px; }
@@ -69,48 +88,84 @@
 <body>
 <main>
   <h1>AI Waste Classifier</h1>
-  <p class="sub">Choose a photo of waste and the AI will tell you whether it can be recycled.</p>
+  <p class="sub">Use a photo, a video or your camera and the AI will tell you whether the item can be recycled.</p>
 
-  <label class="drop" id="drop">
-    <input type="file" id="file" accept="image/jpeg,image/png,image/webp" aria-label="Choose a waste image">
-    <img id="preview" alt="Your selected image">
-    <div class="hint">
-      <strong>Click to choose an image, or drag and drop it here</strong>
-      <span>JPG, PNG or WebP, up to 5 MB</span>
-    </div>
-  </label>
-
-  <div class="actions">
-    <button id="run" type="button" disabled>Classify</button>
-    <button id="clear" type="button" disabled>Choose another image</button>
+  <div class="modes" role="group" aria-label="Input">
+    <button type="button" data-mode="photo" aria-pressed="true">Photo</button>
+    <button type="button" data-mode="video" aria-pressed="false">Video</button>
+    <button type="button" data-mode="camera" aria-pressed="false">Camera</button>
   </div>
+
+  <section id="photo">
+    <label class="drop" id="drop">
+      <input type="file" id="file" accept="image/jpeg,image/png,image/webp" aria-label="Choose a waste image">
+      <img id="preview" alt="Your selected image">
+      <div class="hint">
+        <strong>Click to choose an image, or drag and drop it here</strong>
+        <span>JPG, PNG or WebP, up to 20 MB</span>
+      </div>
+    </label>
+    <div class="actions">
+      <button id="run" class="main" type="button" disabled>Classify</button>
+      <button id="clear" type="button" disabled>Choose another image</button>
+    </div>
+  </section>
+
+  <section id="video" hidden>
+    <label class="drop" id="videoDrop">
+      <input type="file" id="videoFile" accept="video/*" aria-label="Choose a video of waste">
+      <div class="hint">
+        <strong>Click to choose a video, or drag and drop it here</strong>
+        <span>It is analysed on this device and never uploaded</span>
+      </div>
+    </label>
+    <div class="stage" id="videoStage" hidden>
+      <video id="clip" controls playsinline muted preload="auto"></video>
+      <canvas id="clipOverlay"></canvas>
+    </div>
+    <div class="actions">
+      <button id="videoRun" class="main" type="button" disabled>Analyse</button>
+      <button id="videoClear" type="button" disabled>Choose another video</button>
+    </div>
+    <p class="hint-line" id="videoHint"></p>
+  </section>
+
+  <section id="camera" hidden>
+    <div class="stage" id="camStage">
+      <video id="cam" playsinline muted></video>
+      <canvas id="camOverlay"></canvas>
+    </div>
+    <div class="actions">
+      <button id="camToggle" class="main" type="button">Open camera</button>
+      <button id="camNow" type="button" disabled>Scan now</button>
+    </div>
+    <p class="hint-line" id="camHint">Point the camera at one item and hold still for a second.</p>
+  </section>
 
   <div id="result" aria-live="polite"></div>
 </main>
 
+<script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/ort.webgpu.min.js"></script>
+<script src="scan.js"></script>
+<script src="ai.js"></script>
 <script>
   // When opened through Docker, the page and the API share one address, so this stays empty.
   // When index.html is opened directly as a file (to try the interface), call the backend at localhost:8000.
   const API_BASE = location.protocol === "file:" ? "http://localhost:8000" : "";
   const ALLOWED = ["image/jpeg", "image/png", "image/webp"];
-  const MAX_MB = 5;
+  const MAX_MB = 20;
 
   // These three labels mean "recyclable waste".
   const RECYCLABLE = { paper: "Paper", plastic: "Plastic", metal: "Metal" };
   // Every other label is shown as it is.
   const OTHER = { organic: "Organic waste", not_waste: "Not waste", unknown: "Other material / unclear" };
 
-  const drop = document.getElementById("drop");
-  const input = document.getElementById("file");
-  const preview = document.getElementById("preview");
-  const runBtn = document.getElementById("run");
-  const clearBtn = document.getElementById("clear");
-  const result = document.getElementById("result");
-  let current = null;
+  const $ = id => document.getElementById(id);
+  const result = $("result");
+  const nameOf = label => RECYCLABLE[label] || OTHER[label] || String(label);
+  const percent = score => Math.round(100 * score) + "%";
 
-  function show(kind, key, value, detail) {
-    result.innerHTML = "";
-    if (!kind) return;
+  function addCard(kind, key, value, detail) {
     const card = document.createElement("div");
     card.className = "card " + kind;
     const k = document.createElement("p"); k.className = "k"; k.textContent = key;
@@ -121,7 +176,105 @@
       card.append(d);
     }
     result.append(card);
+    return card;
   }
+
+  function show(kind, key, value, detail) {
+    result.replaceChildren();
+    return kind ? addCard(kind, key, value, detail) : null;
+  }
+
+  function addLabel(key, label, score) {
+    const sure = score === undefined ? "" : " · " + percent(score) + " sure";
+    if (RECYCLABLE[label]) return addCard("recyclable", key, "Recyclable waste", "Material: " + RECYCLABLE[label] + sure);
+    if (label === "unknown") return addCard(label, key, OTHER.unknown, "Try moving closer or changing the angle.");
+    return addCard(label, key, nameOf(label), sure.slice(3));
+  }
+
+  function showError(title, err) {
+    console.error(err);
+    show("error", title, String(err.message || err));
+  }
+
+  // ---- Second opinion: the larger Qwen model on the server ----
+
+  function offerSecondOpinion(getImage) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "second";
+    button.textContent = "Ask the larger AI (Qwen)";
+    button.addEventListener("click", async () => {
+      button.disabled = true;
+      button.textContent = "Asking Qwen…";
+      try {
+        const form = new FormData();
+        form.append("file", await getImage(), "item.jpg"); // the field name "file" matches the backend
+        const res = await fetch(API_BASE + "/predict", { method: "POST", body: form });
+        const data = await res.json().catch(() => ({}));
+        if (!button.isConnected) return; // a newer result replaced this one
+        // FastAPI returns errors as {"detail": "..."}
+        if (!res.ok) addCard("error", "Qwen could not answer", typeof data.detail === "string" ? data.detail : "Error code " + res.status);
+        else addLabel("Second opinion (Qwen)", data.label);
+      } catch (err) {
+        console.error(err);
+        if (button.isConnected) addCard("error", "Could not reach the server", "Check that the backend is running (docker ps), then try again.");
+      }
+      button.remove();
+    });
+    result.append(button);
+  }
+
+  // ---- Modes ----
+
+  function setMode(mode) {
+    stopCamera();
+    stopVideo();
+    show(null);
+    for (const button of document.querySelectorAll(".modes button")) {
+      button.setAttribute("aria-pressed", button.dataset.mode === mode);
+      $(button.dataset.mode).hidden = button.dataset.mode !== mode;
+    }
+  }
+  document.querySelector(".modes").addEventListener("click", e => {
+    if (e.target.dataset.mode && e.target.getAttribute("aria-pressed") === "false") setMode(e.target.dataset.mode);
+  });
+
+  function setupDrop(zone, input, onFile) {
+    input.addEventListener("change", () => onFile(input.files[0]));
+    ["dragenter", "dragover"].forEach(ev => zone.addEventListener(ev, e => { e.preventDefault(); zone.classList.add("over"); }));
+    ["dragleave", "drop"].forEach(ev => zone.addEventListener(ev, e => { e.preventDefault(); zone.classList.remove("over"); }));
+    zone.addEventListener("drop", e => onFile(e.dataTransfer.files[0]));
+  }
+
+  // Boxes are in pixels of the original picture; the canvas is stretched over it by CSS.
+  function paint(canvas, w, h, others, main) {
+    canvas.width = w;
+    canvas.height = h;
+    const draw = canvas.getContext("2d"), unit = Math.max(w, h) / 320;
+    draw.lineWidth = unit;
+    draw.strokeStyle = "rgba(255,255,255,.7)";
+    for (const b of others) draw.strokeRect(b.x1, b.y1, b.x2 - b.x1, b.y2 - b.y1);
+    if (!main) return;
+    const { x1, y1, x2, y2 } = main.box;
+    draw.lineWidth = 2.5 * unit;
+    draw.strokeStyle = draw.fillStyle = main.done ? "#4be3a5" : "#ffd24a";
+    draw.strokeRect(x1, y1, x2 - x1, y2 - y1);
+    if (main.progress) draw.fillRect(x1, y2 - 4 * unit, (x2 - x1) * main.progress, 4 * unit);
+    if (main.text) {
+      draw.font = `700 ${11 * unit}px "Segoe UI", system-ui, sans-serif`;
+      draw.textBaseline = "top";
+      const width = draw.measureText(main.text).width + 8 * unit;
+      const left = Math.max(0, Math.min(x1, w - width)), top = Math.max(0, y1 - 16 * unit);
+      draw.fillRect(left, top, width, 16 * unit);
+      draw.fillStyle = "#0c1a17";
+      draw.fillText(main.text, left + 4 * unit, top + 2.5 * unit);
+    }
+  }
+
+  // ---- Photo ----
+
+  const preview = $("preview"), runBtn = $("run"), clearBtn = $("clear");
+  let current = null;
 
   function setFile(file) {
     show(null);
@@ -137,64 +290,272 @@
     current = file;
     if (preview.src) URL.revokeObjectURL(preview.src);
     preview.src = URL.createObjectURL(file);
-    drop.classList.add("has-image");
-    runBtn.disabled = false;
-    clearBtn.disabled = false;
+    $("drop").classList.add("has-image");
+    runBtn.disabled = clearBtn.disabled = false;
   }
+  setupDrop($("drop"), $("file"), setFile);
 
-  function reset() {
+  clearBtn.addEventListener("click", () => {
     current = null;
-    input.value = "";
-    if (preview.src) URL.revokeObjectURL(preview.src);
+    $("file").value = "";
+    URL.revokeObjectURL(preview.src);
     preview.removeAttribute("src");
-    drop.classList.remove("has-image");
-    runBtn.disabled = true;
-    clearBtn.disabled = true;
+    $("drop").classList.remove("has-image");
+    runBtn.disabled = clearBtn.disabled = true;
     show(null);
-  }
-
-  input.addEventListener("change", () => setFile(input.files[0]));
-  clearBtn.addEventListener("click", reset);
-
-  ["dragenter", "dragover"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
-  ["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); }));
-  drop.addEventListener("drop", e => setFile(e.dataTransfer.files[0]));
+  });
 
   runBtn.addEventListener("click", async () => {
-    if (!current) return;
-    runBtn.disabled = true; clearBtn.disabled = true;
-    show("loading", "Processing", "Classifying…");
+    const file = current;
+    runBtn.disabled = clearBtn.disabled = true;
+    show("loading", "Processing", "Classifying… (the first time takes longer)");
     try {
-      const form = new FormData();
-      form.append("file", current);              // the field name "file" matches the backend
-      const res = await fetch(API_BASE + "/predict", { method: "POST", body: form });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        // FastAPI returns errors as {"detail": "..."}
-        const msg = typeof data.detail === "string" ? data.detail : "Error code " + res.status;
-        show("error", "Could not classify", msg);
-        return;
-      }
-      const label = data.label;
-      if (RECYCLABLE[label]) {
-        show("recyclable", "Result", "Recyclable waste", "Material: " + RECYCLABLE[label]);
-      } else if (OTHER[label]) {
-        show(label, "Result", OTHER[label]);
-      } else {
-        show("", "Result", String(label));
-      }
+      const { labels, threshold } = await loadModels();
+      await preview.decode().catch(() => { throw new Error("This image file is damaged. Please choose another one."); });
+      const w = preview.naturalWidth, h = preview.naturalHeight;
+      const { label, score } = decide([await classify(preview, { x1: 0, y1: 0, x2: w, y2: h }, 1)], labels, threshold);
+      if (file !== current || $("photo").hidden) return;
+      show(null);
+      addLabel("Result", label, score);
+      offerSecondOpinion(() => file);
     } catch (err) {
-      console.error(err);
-      const network = err instanceof TypeError && /fetch|network/i.test(err.message);
-      if (network) {
-        show("error", "Could not reach the server", "Check that the backend is running (docker ps), then try again.");
-      } else {
-        show("error", "Something went wrong in the page", String(err.message));
-      }
+      if (!$("photo").hidden) showError("Could not classify", err);
     } finally {
-      runBtn.disabled = false; clearBtn.disabled = false;
+      runBtn.disabled = clearBtn.disabled = !current;
     }
   });
+
+  // ---- Video ----
+
+  const clip = $("clip");
+  const STEP = 0.5, MAX_FRAMES = 120; // two frames a second; long videos are sampled more sparsely
+  let videoRun = null;                // the analysis in progress, so a stale one can tell it was stopped
+  const clock = t => Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0");
+
+  function stopVideo() {
+    videoRun = null;
+    clip.pause();
+    clip.controls = true;
+    $("clipOverlay").width = 0;
+    $("videoRun").textContent = "Analyse";
+    $("videoHint").textContent = "";
+  }
+
+  function clearVideo() {
+    stopVideo();
+    show(null);
+    if (clip.src) URL.revokeObjectURL(clip.src);
+    clip.removeAttribute("src");
+    clip.load();
+    $("videoFile").value = "";
+    $("videoStage").hidden = true;
+    $("videoDrop").hidden = false;
+    $("videoRun").disabled = $("videoClear").disabled = true;
+  }
+  $("videoClear").addEventListener("click", clearVideo);
+
+  setupDrop($("videoDrop"), $("videoFile"), file => {
+    if (!file) return;
+    clearVideo();
+    if (!file.type.startsWith("video/")) {
+      show("error", "Can't use this file", "Please choose a video.");
+      return;
+    }
+    clip.src = URL.createObjectURL(file);
+    $("videoDrop").hidden = true;
+    $("videoStage").hidden = false;
+    $("videoClear").disabled = false;
+  });
+
+  const cannotPlay = () => {
+    show("error", "Can't play this video", "This browser does not support the video's format. Try an MP4 (H.264) file; on phones, choose the “most compatible” recording format.");
+    $("videoRun").disabled = true;
+  };
+  clip.addEventListener("error", () => { if (clip.getAttribute("src")) cannotPlay(); });
+  clip.addEventListener("loadeddata", () => {
+    // Without a picture only the sound could be decoded; without a length it cannot be stepped through.
+    if (!clip.videoWidth || !Number.isFinite(clip.duration)) cannotPlay();
+    else $("videoRun").disabled = false;
+  });
+
+  const seek = t => new Promise((resolve, reject) => {
+    clip.addEventListener("seeked", resolve, { once: true });
+    clip.addEventListener("error", () => reject(new Error("The video could not be read.")), { once: true });
+    clip.currentTime = t;
+  });
+
+  $("videoRun").addEventListener("click", async () => {
+    if (videoRun) { stopVideo(); return; }
+    const mine = videoRun = {};
+    const w = clip.videoWidth, h = clip.videoHeight, frames = [];
+    const step = Math.max(STEP, clip.duration / MAX_FRAMES);
+    show(null);
+    clip.pause();
+    clip.controls = false;
+    $("videoRun").textContent = "Stop";
+    $("videoHint").textContent = "Loading the AI… (the first time takes longer)";
+    try {
+      const { labels, threshold } = await loadModels();
+      let last = null;
+      for (let t = 0; t < clip.duration && videoRun === mine; t += step) {
+        await seek(t);
+        const boxes = await detect(clip, w, h, last);
+        const box = pickCentral(boxes, w, h, last);
+        const probs = box && await classify(clip, box);
+        if (videoRun !== mine) return;
+        last = box;
+        frames.push({ t, probs });
+        const guess = box && decide([probs], labels, threshold);
+        paint($("clipOverlay"), w, h, boxes.filter(b => b !== box), box && { box, done: true, text: nameOf(guess.label) });
+        $("videoHint").textContent = `Analysing ${clock(t)} of ${clock(clip.duration)}…`;
+      }
+      if (videoRun !== mine) return;
+      stopVideo();
+      showSegments(toSegments(frames, labels, threshold));
+    } catch (err) {
+      if (videoRun !== mine) return;
+      stopVideo();
+      showError("Could not analyse the video", err);
+    }
+  });
+
+  function showSegments(segments) {
+    if (!segments.length) {
+      show("neutral", "Result", "No item was found", "Film one item at a time, closer to the camera, or use a photo.");
+      return;
+    }
+    const seen = [...new Set(segments.map(s => nameOf(s.label)))];
+    show(segments.some(s => RECYCLABLE[s.label]) ? "recyclable" : "neutral", "Found in this video", seen.join(", "), "Choose a line to jump to that moment.");
+    const list = document.createElement("ul");
+    list.className = "segments";
+    for (const { label, start, end, score } of segments) {
+      const button = document.createElement("button"), time = document.createElement("time");
+      button.type = "button";
+      button.className = RECYCLABLE[label] ? "recyclable" : "";
+      time.textContent = clock(start) === clock(end) ? clock(start) : clock(start) + "–" + clock(end);
+      button.append(time, nameOf(label) + (label === "unknown" ? "" : " · " + percent(score)));
+      button.addEventListener("click", () => { clip.currentTime = start; clip.scrollIntoView({ block: "center" }); });
+      const item = document.createElement("li");
+      item.append(button);
+      list.append(item);
+    }
+    result.append(list);
+  }
+
+  // ---- Camera ----
+
+  const cam = $("cam"), tracker = new HoldTracker();
+  const SCAN_FRAMES = 5, SHOW_MS = 4000; // readings averaged per item; how long a tapped result stays
+  let camRun = null;                     // the camera session in progress, so a stale one can tell it was stopped
+  let scan = null;                       // { readings, text } for the item being read
+  let manual = null;                     // { box, until } when the user tapped instead of holding still
+
+  const camSay = text => { if ($("camHint").textContent !== text) $("camHint").textContent = text; };
+
+  function stopCamera(message = "Point the camera at one item and hold still for a second.") {
+    camRun = scan = manual = null;
+    tracker.reset();
+    cam.srcObject?.getTracks().forEach(track => track.stop());
+    cam.srcObject = null;
+    $("camOverlay").width = 0;
+    $("camToggle").textContent = "Open camera";
+    $("camToggle").disabled = false;
+    $("camNow").disabled = true;
+    camSay(message);
+  }
+
+  function snapshot(box) {
+    const canvas = document.createElement("canvas");
+    const x = Math.max(0, box.x1), y = Math.max(0, box.y1);
+    canvas.width = Math.min(cam.videoWidth, box.x2) - x;
+    canvas.height = Math.min(cam.videoHeight, box.y2) - y;
+    canvas.getContext("2d").drawImage(cam, x, y, canvas.width, canvas.height, 0, 0, canvas.width, canvas.height);
+    return () => new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", 0.9));
+  }
+
+  async function cameraStep(mine, { labels, threshold }) {
+    const w = cam.videoWidth, h = cam.videoHeight;
+    if (manual && performance.now() > manual.until) { manual = scan = null; tracker.reset(); }
+    // A tapped spot is read as it is, without looking for an object first.
+    const tapped = manual;
+    const boxes = tapped ? [] : await detect(cam, w, h, tracker.anchor);
+    if (camRun !== mine || manual !== tapped) return;
+    const target = tapped ? tapped.box : pickCentral(boxes, w, h, tracker.anchor);
+    const status = tapped ? { state: "locked", box: target, fresh: true } : tracker.update(target, performance.now());
+
+    if (status.state === "scan") scan = { readings: [] };
+    if (status.state === "none" || status.state === "holding") {
+      scan = null;
+      camSay(status.state === "none" ? "Point the camera at one item. No box? Tap the item." : "Hold still…");
+    }
+    if (scan && status.fresh && scan.readings.length < SCAN_FRAMES) {
+      camSay("Reading the material…");
+      const probs = await classify(cam, status.box);
+      if (camRun !== mine || manual !== tapped) return;
+      scan.readings.push(probs);
+      if (scan.readings.length === SCAN_FRAMES) {
+        const { label, score } = decide(scan.readings, labels, threshold);
+        scan.text = nameOf(label) + (label === "unknown" ? "" : " " + percent(score));
+        show(null);
+        addLabel("Result", label, score);
+        offerSecondOpinion(snapshot(status.box));
+        camSay("Move to another item to scan again.");
+        if (tapped) tapped.until = performance.now() + SHOW_MS;
+      }
+    }
+    // status.box keeps the last position while the detector briefly loses the item, so the box does not flicker.
+    paint($("camOverlay"), w, h, boxes.filter(b => b !== target),
+      status.box && { box: status.box, done: status.state === "locked", progress: status.state === "holding" && status.progress, text: scan?.text });
+  }
+
+  $("camToggle").addEventListener("click", async () => {
+    if (camRun) { stopCamera(); return; }
+    show(null);
+    if (!navigator.mediaDevices) {
+      show("error", "Can't open the camera", "The camera only works when this page is opened over HTTPS or on localhost.");
+      return;
+    }
+    const mine = camRun = {};
+    $("camToggle").textContent = "Stop";
+    camSay("Opening the camera…");
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: false, video: { facingMode: "environment", width: { ideal: 1280 }, height: { ideal: 720 } },
+      });
+      if (camRun !== mine) { stream.getTracks().forEach(track => track.stop()); return; }
+      stream.getVideoTracks()[0].addEventListener("ended", () => { if (camRun === mine) stopCamera("The camera was closed. Open it again to continue."); });
+      cam.srcObject = stream;
+      await cam.play();
+      camSay("Loading the AI… (the first time takes longer)");
+      const models = await loadModels();
+      if (camRun !== mine) return;
+      $("camNow").disabled = false;
+      while (camRun === mine) {
+        await cameraStep(mine, models);
+        await new Promise(requestAnimationFrame);
+      }
+    } catch (err) {
+      if (camRun !== mine) return;
+      stopCamera();
+      showError("Can't use the camera", {
+        NotAllowedError: "Camera access was blocked. Allow the camera for this page in your browser settings, then try again.",
+        NotFoundError: "No camera was found on this device.",
+        NotReadableError: "Another app is using the camera. Close it, then try again.",
+      }[err.name] || err);
+    }
+  });
+
+  function scanAt(x, y) {
+    if ($("camNow").disabled) return;
+    const { clientWidth, clientHeight } = $("camStage");
+    manual = { box: tapBox(x, y, clientWidth, clientHeight, cam.videoWidth, cam.videoHeight), until: Infinity };
+    scan = { readings: [] };
+  }
+  $("camStage").addEventListener("click", e => {
+    const view = $("camStage").getBoundingClientRect();
+    scanAt(e.clientX - view.left, e.clientY - view.top);
+  });
+  $("camNow").addEventListener("click", () => scanAt($("camStage").clientWidth / 2, $("camStage").clientHeight / 2));
 </script>
 </body>
 </html>

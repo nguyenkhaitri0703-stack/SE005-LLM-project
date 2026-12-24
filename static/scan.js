@@ -38,6 +38,11 @@ function toBoxes(data, count, lb, w, h, minScore) {
   return kept;
 }
 
+// Hai ngưỡng: vật mới phải đạt minScore, còn vật đang theo dõi thì điểm thấp vẫn giữ, để khung không chập chờn.
+function keepSteady(boxes, current, minScore) {
+  return boxes.filter(b => b.score >= minScore || (current && iou(current, b) >= STEADY_IOU));
+}
+
 // Vật cần quét: khung có tâm gần giữa màn hình nhất.
 // Vật đang quét được ưu tiên 10% cạnh ảnh, để hai vật sát nhau không tranh nhau.
 function pickCentral(boxes, w, h, current = null) {
@@ -53,6 +58,32 @@ function tapBox(px, py, viewW, viewH, w, h) {
   return { x1: x - half, y1: y - half, x2: x + half, y2: y + half };
 }
 
+// Nhãn cao điểm nhất từ một hay nhiều lần đọc cùng một vật. Dưới ngưỡng thì trả "unknown".
+function decide(readings, labels, threshold) {
+  const mean = labels.map((_, i) => readings.reduce((sum, r) => sum + r[i], 0) / readings.length);
+  const score = Math.max(...mean);
+  return { label: score < threshold ? "unknown" : labels[mean.indexOf(score)], score };
+}
+
+// Gộp kết quả từng khung hình của video thành các đoạn. frames: [{ t, probs }], probs là null khi không thấy vật.
+// Mỗi khung được làm mượt với khung liền trước và liền sau, để một lần đọc sai không cắt vụn đoạn.
+function toSegments(frames, labels, threshold) {
+  const segments = [];
+  let open = null;
+  frames.forEach(({ t, probs }, i) => {
+    if (!probs) { open = null; return; }
+    const near = [frames[i - 1], frames[i], frames[i + 1]].filter(f => f && f.probs).map(f => f.probs);
+    const { label, score } = decide(near, labels, threshold);
+    if (open && open.label === label) {
+      open.end = t;
+      open.score = Math.max(open.score, score);
+    } else {
+      segments.push(open = { label, start: t, end: t, score });
+    }
+  });
+  return segments;
+}
+
 const HOLD_MS = 1000;   // giữ yên bao lâu thì quét
 const LOST_MS = 400;    // model mất dấu ngắn hơn mức này thì bỏ qua
 const STEADY_IOU = 0.6; // tay rung nhẹ vẫn đạt
@@ -64,13 +95,14 @@ class HoldTracker {
   reset() { this.anchor = null; this.since = 0; this.seen = 0; this.locked = false; }
 
   // Trả "scan" đúng một lần khi đã giữ đủ lâu, sau đó "locked" tới khi lia sang vật khác.
+  // fresh: khung hình này có thấy chính vật đang theo dõi, nên đọc chất liệu được.
   update(box, now) {
-    if (!box) {
-      if (this.anchor && now - this.seen > LOST_MS) this.reset();
-      return this.status(now, this.anchor);
-    }
-    if (!this.anchor || iou(this.anchor, box) < (this.locked ? SAME_IOU : STEADY_IOU)) {
+    const same = box && this.anchor && iou(this.anchor, box) >= (this.locked ? SAME_IOU : STEADY_IOU);
+    if (!same) {
+      // Thoáng nhìn sang vật khác cũng coi như mất dấu chốc lát, để đống rác nhiều món không làm đếm lại mãi.
+      if (this.anchor && now - this.seen <= LOST_MS) return this.status(now, this.anchor, false);
       this.reset();
+      if (!box) return this.status(now, null, false);
       this.anchor = box;
       this.since = now;
     }
@@ -78,16 +110,16 @@ class HoldTracker {
     if (!this.locked && now - this.since >= HOLD_MS) {
       this.locked = true;
       this.anchor = box;
-      return { state: "scan", progress: 1, box };
+      return { state: "scan", progress: 1, box, fresh: true };
     }
-    return this.status(now, box);
+    return this.status(now, box, true);
   }
 
-  status(now, box) {
-    if (!this.anchor) return { state: "none", progress: 0, box: null };
-    if (this.locked) return { state: "locked", progress: 1, box };
-    return { state: "holding", progress: Math.min(1, (now - this.since) / HOLD_MS), box };
+  status(now, box, fresh) {
+    if (!this.anchor) return { state: "none", progress: 0, box: null, fresh };
+    if (this.locked) return { state: "locked", progress: 1, box, fresh };
+    return { state: "holding", progress: Math.min(1, (now - this.since) / HOLD_MS), box, fresh };
   }
 }
 
-if (typeof module !== "undefined") module.exports = { letterbox, iou, toBoxes, pickCentral, tapBox, HoldTracker };
+if (typeof module !== "undefined") module.exports = { letterbox, iou, toBoxes, keepSteady, pickCentral, tapBox, decide, toSegments, HoldTracker };
