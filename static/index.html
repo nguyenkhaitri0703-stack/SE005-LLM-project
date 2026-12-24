@@ -196,6 +196,9 @@
     show("error", title, String(err.message || err));
   }
 
+  const READ_MS = 8000; // the camera waits this long after an answer, so it can be read
+  let pausedUntil = 0;
+
   // ---- Second opinion: the larger Qwen model on the server ----
 
   function offerSecondOpinion(getImage) {
@@ -206,6 +209,7 @@
     button.addEventListener("click", async () => {
       button.disabled = true;
       button.textContent = "Asking Qwen…";
+      pausedUntil = Infinity; // otherwise the camera would scan something else and drop the answer
       try {
         const form = new FormData();
         form.append("file", await getImage(), "item.jpg"); // the field name "file" matches the backend
@@ -220,6 +224,7 @@
         if (button.isConnected) addCard("error", "Could not reach the server", "Check that the backend is running (docker ps), then try again.");
       }
       button.remove();
+      pausedUntil = performance.now() + READ_MS;
     });
     result.append(button);
   }
@@ -454,6 +459,7 @@
 
   function stopCamera(message = "Point the camera at one item and hold still for a second.") {
     camRun = scan = manual = null;
+    pausedUntil = 0;
     tracker.reset();
     cam.srcObject?.getTracks().forEach(track => track.stop());
     cam.srcObject = null;
@@ -499,10 +505,10 @@
         show(null);
         addLabel("Result", label, score);
         offerSecondOpinion(snapshot(status.box));
-        camSay("Move to another item to scan again.");
         if (tapped) tapped.until = performance.now() + SHOW_MS;
       }
     }
+    if (scan?.text) camSay("Move to another item to scan again.");
     // status.box keeps the last position while the detector briefly loses the item, so the box does not flicker.
     paint($("camOverlay"), w, h, boxes.filter(b => b !== target),
       status.box && { box: status.box, done: status.state === "locked", progress: status.state === "holding" && status.progress, text: scan?.text });
@@ -531,7 +537,8 @@
       if (camRun !== mine) return;
       $("camNow").disabled = false;
       while (camRun === mine) {
-        await cameraStep(mine, models);
+        if (performance.now() < pausedUntil) camSay("Paused to show the answer. Tap the picture to scan again.");
+        else await cameraStep(mine, models);
         await new Promise(requestAnimationFrame);
       }
     } catch (err) {
@@ -550,6 +557,7 @@
     const { clientWidth, clientHeight } = $("camStage");
     manual = { box: tapBox(x, y, clientWidth, clientHeight, cam.videoWidth, cam.videoHeight), until: Infinity };
     scan = { readings: [] };
+    pausedUntil = 0;
   }
   $("camStage").addEventListener("click", e => {
     const view = $("camStage").getBoundingClientRect();
