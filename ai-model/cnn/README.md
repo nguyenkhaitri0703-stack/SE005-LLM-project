@@ -22,12 +22,13 @@ D:\waste-data\
   garbage\     Garbage Dataset  https://www.kaggle.com/datasets/sumn2u/garbage-classification-v2 (cần tài khoản Kaggle)
   realwaste\   RealWaste        https://archive.ics.uci.edu/dataset/908/realwaste
   coco\        COCO val2017     lệnh tải ở dưới
-  my-photos\   ảnh nhóm tự chụp, chia thư mục: paper plastic metal organic not_waste unknown
+  my-photos\   ảnh test tự chụp, chia thư mục: paper plastic metal organic not_waste unknown
+  web-photos\  ảnh test lấy trên internet, chia thư mục như trên
 ```
 
 ```powershell
 mkdir D:\waste-data\garbage, D:\waste-data\realwaste, D:\waste-data\coco -Force
-"paper","plastic","metal","organic","not_waste","unknown" | % { mkdir "D:\waste-data\my-photos\$_" -Force }
+"paper","plastic","metal","organic","not_waste","unknown" | % { mkdir "D:\waste-data\my-photos\$_", "D:\waste-data\web-photos\$_" -Force }
 cd D:\waste-data\coco
 curl.exe -O http://images.cocodataset.org/zips/val2017.zip
 curl.exe -O http://images.cocodataset.org/annotations/annotations_trainval2017.zip
@@ -36,7 +37,7 @@ tar -xf val2017.zip; tar -xf annotations_trainval2017.zip
 
 Hai bộ còn lại tải bằng trình duyệt, rồi giải nén vào đúng thư mục `garbage` và `realwaste`. Tên thư mục con bên trong giữ nguyên.
 
-`my-photos` chỉ dùng để test. Đừng chép ảnh trong đó sang các thư mục khác.
+`my-photos` và `web-photos` chỉ dùng để test, được chấm điểm riêng. Ảnh trong phần dạy trông giống ảnh test sẽ tự bị bỏ.
 
 ## 3. Chạy
 
@@ -52,7 +53,7 @@ D:\waste-venv\Scripts\python ai-model/cnn/train.py D:/waste-data
 | Lỗi | Cách xử lý |
 |---|---|
 | `CUDA out of memory` | thêm `--batch 32` |
-| Treo hoặc lỗi `DataLoader worker` | thêm `--workers 0` |
+| `paging file is too small` | đóng bớt trình duyệt, game, Docker rồi chạy lại |
 | `Chưa có ảnh nào cho nhãn ...` | giải nén sai thư mục |
 
 Kết quả chi tiết (confusion matrix, ngưỡng, thời gian) nằm ở `ai-model/cnn/runs/report.json`.

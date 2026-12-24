@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { letterbox, iou, toBoxes, pickCentral, HoldTracker } = require("../static/scan.js");
+const { letterbox, iou, toBoxes, pickCentral, tapBox, HoldTracker } = require("../static/scan.js");
 
 const box = (x1, y1, x2, y2) => ({ x1, y1, x2, y2 });
 const bottle = box(100, 100, 200, 300);
@@ -70,4 +70,10 @@ test("lia sang vật khác thì bỏ kết quả cũ", () => {
   t.update(bottle, 1000);
   assert.equal(t.update(box(400, 100, 500, 300), 1100).state, "holding");
   assert.equal(iou(bottle, box(400, 100, 500, 300)), 0);
+});
+
+test("chạm vào màn hình dọc ra đúng chỗ trên khung hình ngang bị cắt hai bên", () => {
+  // 1280×720 phủ kín 360×720: tỉ lệ 1, mỗi bên bị cắt 460
+  assert.deepEqual(tapBox(180, 360, 360, 720, 1280, 720), { x1: 550, y1: 270, x2: 730, y2: 450 });
+  assert.deepEqual(tapBox(90, 90, 360, 720, 1280, 720), { x1: 460, y1: 0, x2: 640, y2: 180 });
 });

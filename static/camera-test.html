@@ -21,21 +21,19 @@
   button.main { background: var(--accent); border-color: var(--accent); color: #fff; }
   button:disabled { opacity: .45; }
   button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
-  pre { white-space: pre-wrap; user-select: all; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px; font-size: .85rem; }
 </style>
 </head>
 <body>
 <main>
   <h1>Thử camera quét rác</h1>
-  <p>Bản thử tốc độ. Model có sẵn, chưa học về rác, nên chỉ gọi tên đồ vật bằng tiếng Anh.</p>
+  <p>Đưa camera vào một món rác, giữ yên khoảng 1 giây để xem chất liệu.</p>
   <div id="stage"><video id="video" playsinline muted></video><canvas id="overlay"></canvas></div>
   <div id="result" role="status">Bấm "Mở camera" để bắt đầu.</div>
   <div class="actions">
     <button id="toggle" class="main" type="button">Mở camera</button>
-    <button id="bench" type="button" disabled>Đo tốc độ</button>
+    <button id="now" type="button" disabled>Quét ngay</button>
   </div>
   <p id="speed"></p>
-  <pre id="report" hidden></pre>
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/ort.webgpu.min.js"></script>
@@ -43,11 +41,15 @@
 <script>
   const $ = id => document.getElementById(id);
   const video = $("video"), overlay = $("overlay"), draw = overlay.getContext("2d");
-  const DETECT_SIZE = 416, CLASS_SIZE = 224, MIN_SCORE = 0.35, SCAN_FRAMES = 5;
+  const DETECT_SIZE = 416, CLASS_SIZE = 224, MIN_SCORE = 0.35, SCAN_FRAMES = 5, SHOW_MS = 4000;
+  const TEXT = {
+    paper: "Giấy", plastic: "Nhựa", metal: "Kim loại", organic: "Hữu cơ",
+    not_waste: "Không phải rác", unknown: "Chất liệu khác / chưa rõ",
+  };
   const work = document.createElement("canvas");
   const pen = work.getContext("2d", { willReadFrequently: true });
   const tracker = new HoldTracker();
-  let names, detector, classifier, backend, stream = null, looping = null, scan = null;
+  let waste, detector, classifier, backend, stream = null, looping = null, scan = null, manual = null;
 
   function say(text, isError = false) {
     if ($("result").textContent !== text) $("result").textContent = text;
@@ -91,11 +93,11 @@
   const open = (file, ep) => ort.InferenceSession.create("model/" + file, { executionProviders: [ep] });
 
   async function loadModels() {
-    names = await (await fetch("model/names.json")).json();
+    waste = await (await fetch("model/waste.json")).json();
     for (const ep of navigator.gpu ? ["webgpu", "wasm"] : ["wasm"]) {
       try {
         detector = await open("yolo26n.onnx", ep);
-        classifier = await open("yolo26n-cls.onnx", ep);
+        classifier = await open("waste.onnx", ep);
         await detect(detector, DETECT_SIZE); // lần chạy đầu luôn chậm, và lộ lỗi nếu GPU không hợp
         backend = ep;
         return;
@@ -124,26 +126,41 @@
 
   async function step() {
     const start = performance.now();
-    const boxes = await detect(detector, DETECT_SIZE);
-    const target = pickCentral(boxes, video.videoWidth, video.videoHeight, tracker.anchor);
-    const status = tracker.update(target, performance.now());
+    if (manual && start > manual.until) { manual = null; tracker.reset(); }
+    // Quét bằng tay: bỏ qua bước tìm vật, dùng luôn ô vuông ở chỗ vừa chạm.
+    const tapped = manual;
+    const boxes = tapped ? [] : await detect(detector, DETECT_SIZE);
+    if (manual !== tapped) return performance.now() - start; // vừa chạm trong lúc đang tìm vật
+    const target = tapped ? tapped.box : pickCentral(boxes, video.videoWidth, video.videoHeight, tracker.anchor);
+    const status = tapped ? { state: "locked", box: target } : tracker.update(target, performance.now());
     paint(boxes.filter(b => b !== target), status);
 
     if (status.state === "scan") scan = { sum: null, frames: 0 };
     if (status.state === "holding" || status.state === "none") {
       scan = null;
-      say(status.state === "none" ? "Đưa camera vào một món đồ." : "Giữ yên máy…");
+      say(status.state === "none" ? "Đưa camera vào một món rác. Không thấy khung thì chạm vào nó." : "Giữ yên máy…");
     }
     if (scan && target && scan.frames < SCAN_FRAMES) {
       say("Đang đọc…");
       const scores = await classify(classifier, target);
+      if (manual !== tapped) return performance.now() - start;
       scan.sum = scan.sum ? scan.sum.map((v, i) => v + scores[i]) : Float32Array.from(scores);
       if (++scan.frames === SCAN_FRAMES) {
-        const best = scan.sum.indexOf(Math.max(...scan.sum));
-        say(`${names.imagenet[best]} · ${Math.round(100 * scan.sum[best] / SCAN_FRAMES)}%`);
+        const ranked = [...scan.sum].map((sum, i) => ({ label: waste.labels[i], score: sum / SCAN_FRAMES }))
+          .sort((a, b) => b.score - a.score);
+        const percent = guess => `${TEXT[guess.label]} · ${Math.round(100 * guess.score)}%`;
+        say(ranked[0].score < waste.threshold ? TEXT.unknown : `${percent(ranked[0])} (sau đó: ${percent(ranked[1])})`);
+        if (tapped) tapped.until = performance.now() + SHOW_MS;
       }
     }
     return performance.now() - start;
+  }
+
+  function scanAt(x, y) {
+    if (!stream || !backend) return;
+    const { clientWidth, clientHeight } = $("stage");
+    manual = { box: tapBox(x, y, clientWidth, clientHeight, video.videoWidth, video.videoHeight), until: Infinity };
+    scan = { sum: null, frames: 0 };
   }
 
   async function loop() {
@@ -156,17 +173,15 @@
     }
   }
 
-  const start = () => { looping = loop().catch(fail); };
-
   function stop() {
     if (stream) stream.getTracks().forEach(t => t.stop());
     stream = null;
-    scan = null;
+    scan = manual = null;
     tracker.reset();
     video.srcObject = null;
     draw.clearRect(0, 0, overlay.width, overlay.height);
     $("toggle").textContent = "Mở camera";
-    $("bench").disabled = true;
+    $("now").disabled = true;
   }
 
   function fail(err) {
@@ -191,47 +206,17 @@
       await video.play();
       if (!backend) { say("Đang tải model (lần đầu hơi lâu)…"); await loadModels(); }
       $("toggle").textContent = "Dừng";
-      $("bench").disabled = false;
-      start();
+      $("now").disabled = false;
+      looping = loop().catch(fail);
     } catch (err) { fail(err); }
     $("toggle").disabled = false;
   });
 
-  $("bench").addEventListener("click", async () => {
-    $("bench").disabled = $("toggle").disabled = true;
-    const live = stream;
-    stream = null;           // tạm ngưng vòng quét, camera vẫn mở
-    await looping;
-    const lines = [navigator.userAgent, `camera ${video.videoWidth}x${video.videoHeight}`];
-    const time = async job => {
-      for (let i = 0; i < 3; i++) await job();
-      const from = performance.now();
-      for (let i = 0; i < 15; i++) await job();
-      return (performance.now() - from) / 15;
-    };
-    const middle = { x1: video.videoWidth / 4, y1: video.videoHeight / 4, x2: video.videoWidth * 3 / 4, y2: video.videoHeight * 3 / 4 };
-    for (const ep of ["webgpu", "wasm"]) {
-      try {
-        if (ep === "webgpu" && !navigator.gpu) throw new Error("máy không hỗ trợ");
-        const d = await open("yolo26n.onnx", ep), c = await open("yolo26n-cls.onnx", ep);
-        for (const size of [320, 416, 640]) {
-          say(`Đang đo ${ep}, ảnh ${size}…`);
-          const ms = await time(() => detect(d, size));
-          lines.push(`${ep} tìm vật ${size}: ${ms.toFixed(0)} ms (${(1000 / ms).toFixed(1)} khung hình/giây)`);
-        }
-        lines.push(`${ep} đọc vật 224: ${(await time(() => classify(c, middle))).toFixed(0)} ms`);
-        await d.release();
-        await c.release();
-      } catch (err) { lines.push(`${ep}: không chạy được (${err.message})`); }
-    }
-    $("report").textContent = lines.join("\n");
-    $("report").hidden = false;
-    say("Đo xong. Chép bảng bên dưới gửi lại.");
-    stream = live;
-    tracker.reset();
-    $("bench").disabled = $("toggle").disabled = false;
-    start();
+  $("stage").addEventListener("click", e => {
+    const view = $("stage").getBoundingClientRect();
+    scanAt(e.clientX - view.left, e.clientY - view.top);
   });
+  $("now").addEventListener("click", () => scanAt($("stage").clientWidth / 2, $("stage").clientHeight / 2));
 </script>
 </body>
 </html>

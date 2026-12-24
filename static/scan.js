@@ -46,6 +46,13 @@ function pickCentral(boxes, w, h, current = null) {
   return boxes.reduce((best, b) => (!best || far(b) < far(best) ? b : best), null);
 }
 
+// Chạm vào điểm (px, py) trên khung xem viewW×viewH (object-fit: cover): trả ô vuông quanh đó theo pixel camera.
+function tapBox(px, py, viewW, viewH, w, h) {
+  const scale = Math.max(viewW / w, viewH / h), half = Math.min(viewW, viewH) / 4 / scale;
+  const x = (px - viewW / 2) / scale + w / 2, y = (py - viewH / 2) / scale + h / 2;
+  return { x1: x - half, y1: y - half, x2: x + half, y2: y + half };
+}
+
 const HOLD_MS = 1000;   // giữ yên bao lâu thì quét
 const LOST_MS = 400;    // model mất dấu ngắn hơn mức này thì bỏ qua
 const STEADY_IOU = 0.6; // tay rung nhẹ vẫn đạt
@@ -83,4 +90,4 @@ class HoldTracker {
   }
 }
 
-if (typeof module !== "undefined") module.exports = { letterbox, iou, toBoxes, pickCentral, HoldTracker };
+if (typeof module !== "undefined") module.exports = { letterbox, iou, toBoxes, pickCentral, tapBox, HoldTracker };

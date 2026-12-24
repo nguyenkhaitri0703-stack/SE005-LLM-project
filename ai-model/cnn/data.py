@@ -4,12 +4,14 @@ Thư mục dữ liệu (đặt ở ổ D, bên trong mỗi thư mục giữ nguy
     garbage/    Garbage Dataset (Kaggle, sumn2u/garbage-classification-v2)
     realwaste/  RealWaste (UCI)
     coco/       COCO: ảnh val2017 và annotations/instances_val2017.json
-    my-photos/  ảnh nhóm tự chụp, chia thư mục paper, plastic, metal, organic, not_waste, unknown
+    my-photos/  ảnh test tự chụp, chia thư mục paper, plastic, metal, organic, not_waste, unknown
+    web-photos/ ảnh test lấy trên internet, chia thư mục như trên
 """
 import hashlib
 import json
 import random
 from collections import Counter, namedtuple
+from concurrent.futures import ThreadPoolExecutor
 
 from PIL import Image, ImageOps
 
@@ -73,9 +75,28 @@ def from_coco(root):
             for s in pick.sample(group, min(len(group), NOT_WASTE_PER_CLASS))]
 
 
-def my_photos(root):
+def test_photos(root):
     return [Sample(p, None, i) for i, label in enumerate(LABELS)
             for p in sorted((root / label).glob("*")) if p.suffix.lower() in IMAGES]
+
+
+def fingerprint(path):
+    """256 bit mô tả ảnh nhìn ra sao, gần như không đổi khi ảnh bị đổi cỡ hay nén lại (dHash)."""
+    with Image.open(path) as image:
+        image.draft("L", (256, 256))
+        small = ImageOps.exif_transpose(image).convert("L").resize((17, 16), Image.Resampling.BOX)
+    p = small.tobytes()
+    # +2 để nhiễu nén trên nền trơn không làm đổi bit
+    return sum((p[17 * y + x] > p[17 * y + x + 1] + 2) << (16 * y + x) for y in range(16) for x in range(16))
+
+
+def drop_lookalikes(samples, photos):
+    """Bỏ khỏi phần dạy những ảnh trông giống ảnh test, để điểm test không bị cao giả."""
+    with ThreadPoolExecutor(8) as pool:
+        exam = set(pool.map(fingerprint, [s.path for s in photos]))
+        looks = pool.map(fingerprint, [s.path for s in samples])
+        return [s for s, look in zip(samples, looks, strict=True)
+                if all((look ^ other).bit_count() > 8 for other in exam)]
 
 
 def split(samples, part=0.15):

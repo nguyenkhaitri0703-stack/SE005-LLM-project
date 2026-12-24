@@ -52,6 +52,16 @@ def test_square_keeps_object_centered_with_gray_border(tmp_path):
     assert square.getpixel((20, 2)) == data.GRAY and square.getpixel((20, 20)) == (255, 0, 0)
 
 
+def test_resized_copy_of_exam_photo_is_not_trained_on(tmp_path):
+    exam = tmp_path / "exam.png"
+    scene = Image.linear_gradient("L").rotate(30).convert("RGB")
+    scene.save(exam)
+    scene.resize((120, 120)).save(tmp_path / "copy.jpg", quality=60)
+    scene.rotate(180).save(tmp_path / "other.png")
+    copy, other = (data.Sample(tmp_path / name, None, 0) for name in ("copy.jpg", "other.png"))
+    assert data.drop_lookalikes([copy, other], [data.Sample(exam, None, 0)]) == [other]
+
+
 def test_labels_match_the_app():
     page = (Path(__file__).resolve().parent.parent / "static" / "index.html").read_text(encoding="utf-8")
     assert all(f"{label}:" in page for label in data.LABELS)

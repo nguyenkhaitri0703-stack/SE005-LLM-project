@@ -7,6 +7,7 @@ import argparse
 import json
 import shutil
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -17,11 +18,12 @@ from data import (
     GRAY,
     LABELS,
     count,
+    drop_lookalikes,
     from_coco,
     from_folders,
     load_square,
-    my_photos,
     split,
+    test_photos,
 )
 from torch.utils.data import DataLoader, Dataset
 from torchvision.transforms import v2
@@ -45,14 +47,21 @@ EVAL = v2.Compose([v2.Resize((SIZE, SIZE)), *TO_TENSOR])
 
 
 class Waste(Dataset):
-    def __init__(self, samples, transform):
+    """Đọc ảnh bằng nhiều luồng. Không dùng num_workers của DataLoader vì trên Windows mỗi tiến trình phụ
+    nạp lại cả PyTorch và làm hết bộ nhớ ảo."""
+
+    def __init__(self, samples, transform, threads):
         self.samples, self.transform = samples, transform
+        self.pool = ThreadPoolExecutor(threads)
 
     def __len__(self):
         return len(self.samples)
 
     def __getitem__(self, i):
         return self.transform(load_square(self.samples[i])), self.samples[i].label
+
+    def __getitems__(self, indices):
+        return list(self.pool.map(self.__getitem__, indices))
 
 
 class ForWeb(torch.nn.Module):
@@ -96,10 +105,9 @@ def predict(net, loader, device):
 
 
 def train_one(name, train, val, args, device):
-    loader = DataLoader(Waste(train, TRAIN), args.batch, shuffle=True, drop_last=True, num_workers=args.workers,
-                        pin_memory=device == "cuda", persistent_workers=args.workers > 0)
-    val_loader = DataLoader(Waste(val, EVAL), args.batch, num_workers=args.workers,
-                            persistent_workers=args.workers > 0)
+    loader = DataLoader(Waste(train, TRAIN, args.threads), args.batch, shuffle=True, drop_last=True,
+                        pin_memory=device == "cuda")
+    val_loader = DataLoader(Waste(val, EVAL, args.threads), args.batch)
     net = ForWeb(timm.create_model(name, pretrained=not args.offline, num_classes=len(LABELS))).to(device)
     # Nhãn ít ảnh được tính nặng hơn
     amounts = np.maximum(list(count(train).values()), 1)
@@ -149,16 +157,21 @@ def export(net, path):
     return session
 
 
-def test_onnx(session, samples, threshold):
-    """Chấm điểm chính file ONNX mà trang web sẽ dùng, đo luôn thời gian trên CPU."""
+def test_onnx(session, exams, threshold):
+    """Chấm điểm chính file ONNX mà trang web sẽ dùng, riêng từng bộ ảnh test, đo luôn thời gian trên CPU."""
+    samples = [s for exam in exams.values() for s in exam]
     probs, spent = [], []
     for s in samples:
         image = EVAL(load_square(s)).unsqueeze(0).numpy()
         start = time.perf_counter()
         probs.append(session.run(None, {"images": image})[0][0])
         spent.append(time.perf_counter() - start)
-    result = scores(np.array([s.label for s in samples]), decide(np.array(probs), threshold))
-    return {**result, "cpu_ms": 1000 * float(np.median(spent))}
+    truth, guess = np.array([s.label for s in samples]), decide(np.array(probs), threshold)
+    result, start = {"all": scores(truth, guess), "cpu_ms": 1000 * float(np.median(spent))}, 0
+    for name, exam in exams.items():
+        result[name] = scores(truth[start:start + len(exam)], guess[start:start + len(exam)])
+        start += len(exam)
+    return result
 
 
 def main():
@@ -168,22 +181,29 @@ def main():
     parser.add_argument("--epochs", type=int, default=12)
     parser.add_argument("--lr", type=float, default=3e-4)
     parser.add_argument("--batch", type=int, default=64, help="giảm còn 32 nếu báo hết bộ nhớ GPU")
-    parser.add_argument("--workers", type=int, default=4)
+    parser.add_argument("--threads", type=int, default=8, help="số luồng đọc ảnh")
     parser.add_argument("--check", action="store_true", help="chạy thử nhanh, không ghi đè model của trang web")
     parser.add_argument("--offline", action="store_true", help="không tải trọng số có sẵn (chỉ để kiểm tra code)")
     args = parser.parse_args()
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
     print("Chạy trên:", torch.cuda.get_device_name() if device == "cuda" else "CPU (rất chậm, xem README)")
+    print("Đang đếm ảnh và loại ảnh trùng, có thể mất vài phút...", flush=True)
     sources = {"garbage": from_folders(args.data / "garbage"), "realwaste": from_folders(args.data / "realwaste"),
                "coco": from_coco(args.data / "coco")}
-    photos = my_photos(args.data / "my-photos")
-    for name, found in [*sources.items(), ("my-photos (chỉ để test)", photos)]:
+    exams = {name: test_photos(args.data / name) for name in ("my-photos", "web-photos")}
+    exams = {name: found for name, found in exams.items() if found}
+    for name, found in [*sources.items(), *((f"{name} (chỉ để test)", found) for name, found in exams.items())]:
         print(f"{name}: {len(found)} ảnh {count(found)}")
     everything = [s for found in sources.values() for s in found]
     empty = [label for label, n in count(everything).items() if n == 0]
     if empty:
         raise SystemExit(f"Chưa có ảnh nào cho nhãn: {', '.join(empty)}. Kiểm tra lại thư mục {args.data}")
+    photos = [s for found in exams.values() for s in found]
+    if photos:
+        before = len(everything)
+        everything = drop_lookalikes(everything, photos)
+        print(f"Bỏ {before - len(everything)} ảnh khỏi phần dạy vì trông giống ảnh test")
     if args.check:
         everything, args.epochs = everything[::max(1, len(everything) // 400)], 1
     train, val = split(everything)
@@ -197,17 +217,17 @@ def main():
         session = export(net, runs / f"{name}.onnx")
         report[name] = {"threshold": threshold, "val": on_val}
         if photos:
-            report[name]["my_photos"] = test_onnx(session, photos, threshold)
+            report[name]["test"] = test_onnx(session, exams, threshold)
         (runs / "report.json").write_text(json.dumps({"labels": LABELS, "models": report}, indent=1), encoding="utf-8")
 
-    print(f"\n{'model':<26}{'val F1':>8}{'ảnh tự chụp F1':>16}{'CPU ms':>8}")
+    columns = [*exams, "all"] if photos else []
+    print(f"\nmacro-F1{'':<18}{'validation':>12}" + "".join(f"{c:>12}" for c in columns) + f"{'CPU ms':>9}")
     for name, r in report.items():
-        mine = r.get("my_photos", {})
-        print(f"{name:<26}{r['val']['macro_f1']:>8.3f}{mine.get('macro_f1', float('nan')):>16.3f}"
-              f"{mine.get('cpu_ms', float('nan')):>8.1f}")
-    exam = "my_photos" if photos else "val"
-    best = max(report, key=lambda name: report[name][exam]["macro_f1"])
-    print(f"Tốt nhất: {best} (theo {'ảnh tự chụp' if photos else 'validation, vì chưa có ảnh tự chụp'})")
+        exam = r.get("test", {})
+        print(f"{name:<26}{r['val']['macro_f1']:>12.3f}" + "".join(f"{exam[c]['macro_f1']:>12.3f}" for c in columns)
+              + f"{exam.get('cpu_ms', float('nan')):>9.1f}")
+    best = max(report, key=lambda n: (report[n]["test"]["all"] if photos else report[n]["val"])["macro_f1"])
+    print(f"Tốt nhất: {best} (theo {'toàn bộ ảnh test' if photos else 'validation, vì chưa có ảnh test'})")
     if not args.check:
         shutil.copy(runs / f"{best}.onnx", WEB / "waste.onnx")
         info = {"model": best, "labels": LABELS, "threshold": report[best]["threshold"]}
