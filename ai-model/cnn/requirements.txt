@@ -1,3 +1,4 @@
 timm
 onnx
 onnxruntime
+ultralytics==8.4.254

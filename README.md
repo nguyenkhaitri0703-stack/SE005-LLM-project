@@ -6,7 +6,7 @@ BÁO CÁO CHUNG:
 
 Phân loại rác ngay từ đầu là bước quan trọng để việc tái chế hiệu quả. Tuy nhiên, nhiều người không chắc một món đồ cụ thể thuộc loại nào nên bỏ nhầm thùng, hoặc bỏ chung tất cả vào một chỗ. Rác bị lẫn làm việc tái chế khó hơn và tốn công xử lý ở các khâu sau.
 
-Tra cứu bằng chữ cũng không tiện, vì người dùng phải biết tên và chất liệu của món đồ, trong khi chỉ cần nhìn là phân biệt được. Từ đó, nhóm đề xuất một ứng dụng web: người dùng chụp ảnh một món đồ, hệ thống dùng mô hình AI nhận diện ảnh và cho biết món đồ đó thuộc nhóm giấy, nhựa hay kim loại.
+Tra cứu bằng chữ cũng không tiện, vì người dùng phải biết tên và chất liệu của món đồ, trong khi chỉ cần nhìn là phân biệt được. Từ đó, nhóm đề xuất một ứng dụng web: người dùng đưa ảnh, video hoặc camera vào một món đồ, hệ thống dùng mô hình AI nhận diện và cho biết món đồ đó là giấy, nhựa, kim loại, rác hữu cơ, không phải rác hay chất liệu khác.
 
 2. Người dùng mục tiêu
 
@@ -16,15 +16,23 @@ Người mới bắt đầu tập phân loại rác và muốn có hướng dẫ
 
 3. Yêu cầu và Input/Output
 
-Yêu cầu chức năng: tải lên hoặc chụp một ảnh chứa một món đồ; phân loại món đồ vào đúng một trong ba nhóm; hiển thị kết quả cho người dùng.
+Yêu cầu chức năng: nhận một ảnh, một video có sẵn hoặc hình trực tiếp từ camera; phân loại món đồ vào đúng một trong sáu nhãn; hiển thị kết quả cho người dùng.
 Yêu cầu phi chức năng: giao diện đơn giản, dễ dùng; chạy cục bộ bằng Docker; thời gian phản hồi đủ nhanh.
-Input: một ảnh (jpg, png hoặc webp) chứa một món đồ.
-Output: một nhãn duy nhất, là paper, plastic hoặc metal.
-Phạm vi: hệ thống chỉ phân biệt 3 nhóm trên. Ảnh có nhiều món đồ, hoặc rác thuộc nhóm khác (thủy tinh, rác hữu cơ), nằm ngoài phạm vi.
+Input: một ảnh (jpg, png hoặc webp), một video, hoặc camera của điện thoại hay laptop.
+Output: một nhãn duy nhất cho mỗi món đồ: paper, plastic, metal, organic, not_waste hoặc unknown.
+Phạm vi: mỗi lần đọc một món đồ. Thủy tinh, pin, vải và các chất liệu khác được trả về là unknown.
 
 ![CI](https://github.com/nguyenkhaitri0703-stack/SE005-LLM-project/actions/workflows/ci.yml/badge.svg)
 
-Ứng dụng web phân loại rác bằng AI: người dùng tải ảnh lên, mô hình `qwen3-vl:2b-instruct` (chạy qua Ollama) cho biết món đồ làm bằng chất liệu gì.
+Ứng dụng web phân loại rác bằng AI, nhận ảnh, video hoặc camera trực tiếp.
+
+| Model | Chạy ở đâu | Việc |
+|---|---|---|
+| YOLO26n | Trong trình duyệt | Tìm vị trí món đồ |
+| EfficientNet-B0 (nhóm tự train) | Trong trình duyệt | Đọc chất liệu |
+| `qwen3-vl:2b-instruct` (qua Ollama) | Trên máy chủ | Ý kiến thứ hai, khi bấm "Ask the larger AI (Qwen)" |
+
+Ảnh và video không rời máy người dùng, trừ một ảnh được gửi đi khi hỏi Qwen. Lần đầu mở trang cần có mạng để tải ONNX Runtime Web và model.
  
 ## Cách chạy: chọn một trong các cách
  
@@ -118,16 +126,19 @@ pytest --cov=app test/
 | `port 11434 already in use` khi chạy cách 5 | Tắt Ollama Desktop hoặc đặt `OLLAMA_PORT=11435` |
 | Lần phân loại đầu rất lâu | Bình thường, model đang nạp vào bộ nhớ; các lần sau nhanh hơn |
  
-Lưu ý triển khai: CD đang tự deploy lên Render, nhưng Render không có Ollama nên trang đã deploy sẽ báo lỗi khi phân loại. Cần chỗ chạy Ollama riêng và đặt `OLLAMA_URL` tương ứng.
+Lưu ý triển khai: CD đang tự deploy lên Render, nhưng Render không có Ollama nên trên trang đã deploy chỉ nút hỏi Qwen báo lỗi, còn Photo, Video và Camera vẫn chạy. Camera cần trang mở bằng HTTPS hoặc localhost.
  
 ## Cấu trúc
  
 | Thư mục / file | Việc của nó |
 |---|---|
-| `static/index.html` | Giao diện web |
+| `static/index.html` | Giao diện web: ba tab Photo, Video, Camera |
+| `static/ai.js`, `static/scan.js` | Chạy model trong trình duyệt; logic khung, giữ yên và ghép đoạn video |
+| `static/model/` | Model tìm vật và model đọc chất liệu |
 | `app/app.py`, `web.py` | Backend FastAPI và gắn giao diện vào cùng một server |
 | `app/model.py` | Cầu nối: gọi `classifier.py` và đổi nhãn về chữ thường |
-| `ai-model/ai-model/` | Phần AI: `classifier.py`, `prompt.txt`, test và ảnh mẫu |
+| `ai-model/ai-model/` | Phần Qwen: `classifier.py`, `prompt.txt`, test và ảnh mẫu |
+| `ai-model/cnn/` | Code train hai model chạy trong trình duyệt, nguồn dữ liệu |
 | `compose.yaml`, `Dockerfile` | Chạy web + Ollama bằng Docker |
 | `.github/workflows/` | CI (lint, test, build Docker) và CD (deploy Render) |
 | `test/` | Test của backend |
@@ -136,3 +147,7 @@ Lưu ý triển khai: CD đang tự deploy lên Render, nhưng Render không có
 
 ## Giấy phép
 Dự án dùng giấy phép AGPL-3.0 (xem file `LICENSE`) vì có sử dụng Ultralytics YOLO26.
+
+## Giấy phép
+
+Dự án dùng giấy phép AGPL-3.0 (xem `LICENSE`) vì có sử dụng Ultralytics YOLO26. Nguồn dữ liệu train ghi ở `ai-model/cnn/README.md`.

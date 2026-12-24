@@ -58,8 +58,27 @@ D:\waste-venv\Scripts\python ai-model/cnn/train.py D:/waste-data
 
 Kết quả chi tiết (confusion matrix, ngưỡng, thời gian) nằm ở `ai-model/cnn/runs/report.json`.
 
+## 4. Train model tìm vật (YOLO26n)
+
+YOLO có sẵn khoanh tốt đồ vật thường ngày nhưng hay bỏ sót rác. Bước này dạy thêm bằng ảnh rác ngoài đường (TACO), trộn với COCO để không quên đồ vật cũ.
+
+Tải `TACO.zip` (2,7 GB) từ https://zenodo.org/records/3587843 vào `D:\waste-data\taco`, rồi:
+
+```powershell
+cd D:\waste-data\taco
+tar -xf TACO.zip
+cd C:\Users\THANGNGUYEN\Downloads\SE005-LLM-project
+$env:TMP = $env:TEMP = "D:\waste-tmp"
+D:\waste-venv\Scripts\python -m pip install --no-cache-dir -r ai-model/cnn/requirements.txt
+D:\waste-venv\Scripts\python ai-model/cnn/train_detector.py D:/waste-data --check
+D:\waste-venv\Scripts\python ai-model/cnn/train_detector.py D:/waste-data
+```
+
+Script so model mới với model cũ trên ảnh chưa dùng để dạy, và chỉ thay `static/model/yolo26n.onnx` khi model mới tốt hơn.
+
 ## Nguồn dữ liệu
 
 - S. Kunwar, *The Garbage Dataset (GD)*, arXiv:2602.10500.
 - S. Single, S. Iranmanesh, R. Raad, *RealWaste*, UCI Machine Learning Repository, doi:10.24432/C5SS4G. CC BY 4.0.
 - T.-Y. Lin và cộng sự, *Microsoft COCO: Common Objects in Context*, https://cocodataset.org.
+- P. F. Proença, P. Simões, *TACO: Trash Annotations in Context for Litter Detection*, arXiv:2003.06975.
