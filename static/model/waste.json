@@ -1,0 +1,1 @@
+{"model": "efficientnet_b0", "labels": ["paper", "plastic", "metal", "organic", "not_waste", "unknown"], "threshold": 0.3}
